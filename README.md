@@ -1,94 +1,64 @@
-# Vimora — Premium Activewear Store
+# Vimora
 
-A React + Vite storefront and Express + MongoDB API for a premium activewear brand. Includes a responsive Vimora storefront, MongoDB-backed product browsing, persistent shopping bag, product details, policy pages, admin authentication/API, newsletter opt-ins, and server-side Razorpay order creation and signature verification.
+Vimora is a premium activewear storefront with catalogue and stock management, guest Razorpay checkout, customer accounts, and a Super Admin panel. Express owns routes and serves a React and TypeScript client through Inertia. PostgreSQL stores catalogue, payment records, inventory history, sessions, roles and audit events.
 
-## 1. Install the tools on Windows
-1. Install **Node.js LTS** from https://nodejs.org/ (keep the default options).
-2. Install **Visual Studio Code** from https://code.visualstudio.com/.
-3. Install MongoDB Community Server locally from https://www.mongodb.com/try/download/community, or create a free MongoDB Atlas database at https://www.mongodb.com/atlas.
-4. Open VS Code → File → Open Folder → select the extracted `Vimora-store` folder.
+## Local setup
 
-## 2. Configure the backend
-1. Open the `server` folder.
-2. Keep your existing `server/.env`. Only if it does not exist, copy `.env.example` to `.env`; do not overwrite existing credentials.
-3. Set `MONGODB_URI` to your local MongoDB URL or Atlas connection string.
-4. Replace `JWT_SECRET` with a long random secret. Replace `ADMIN_EMAIL` and `ADMIN_PASSWORD` with private credentials. Never commit `.env` to GitHub.
-5. For testing, create a Razorpay account and use **test mode** API keys. Put the Key ID in `RAZORPAY_KEY_ID`, Secret in `RAZORPAY_KEY_SECRET`, and set `RAZORPAY_MODE=test`. The server defaults to test mode and rejects live keys unless you deliberately change the mode. Never place the secret in React/frontend code. Live payments require Razorpay account activation and an explicit manual mode/key change.
+Use Node.js 22.12 or newer on the 22 line, or Node.js 24 LTS, and PostgreSQL 16 or newer. The optional `docker compose up -d postgres` command starts a development database with the credentials in the example. On Windows use `npm.cmd` if PowerShell restricts `npm.ps1`.
 
-## 3. Run the project
-Open VS Code Terminal → New Terminal and run:
+1. Run `npm ci`. Copy `server/.env.example` to `server/.env` if the file does not exist.
+2. Set the PostgreSQL connection string, a bootstrap administrator email and a unique password. Generate a session secret with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
+3. Run the following commands from the repository root.
 
 ```bash
-npm.cmd install
+npm run db:generate
+npm run db:migrate
+npm run db:seed
+npm run dev
 ```
 
-Then seed the sample products (MongoDB must be running):
+Open the local origin configured in `server/.env`. `/admin` opens the administration sidebar for products, inventory, orders and sales analytics. Super Admins can use the same sidebar to manage users, roles, enquiries, categories, banners, collections, store settings, audit events and active sessions. `/account` handles customer registration, login, order history, profile and password management.
+
+`npm run db:seed:demo` optionally adds the original 15 sample products and enriches matching slugs. Use it on a development database. A normal seed creates the system roles and the first Super Admin. Rerunning it preserves existing administrator credentials and role customizations. The original project had an environment-based administrator and no persisted customer accounts.
+
+Development uses Vite's build watcher and the Express server on the same origin. Reload the browser after editing frontend code. Production serves the built files from Express.
+
+## Migrate from MongoDB
+
+Use the documented procedure in [MIGRATION.md](MIGRATION.md). The importer requires a read-only MongoDB connection and a migrated PostgreSQL database. Run it before demo seeding. Product and order IDs are preserved, and guest orders remain independent of customer accounts.
 
 ```bash
-npm.cmd run seed -w server
+npm run db:import
+npm run db:import -- --verify
 ```
 
-Start both apps:
+## Testing
 
 ```bash
-npm.cmd run dev
+npm run lint
+npm run typecheck
+npm test
+npm run build
 ```
 
-Open **http://localhost:5173**. Backend health check: **http://localhost:5000/api/health**.
+Set `VIMORA_TEST_DATABASE_URL` to a dedicated test database with the migrations applied to include the PostgreSQL HTTP tests. These tests insert isolated fixture rows into that database. See [MIGRATION.md](MIGRATION.md) for the test and benchmark results.
 
-## 4. Storefront catalogue and newsletter
-The storefront reads active products from `GET /api/products`; it does not use a client-side mock catalogue. Add real products through the admin portal or your existing MongoDB workflow. An empty catalogue is shown as an empty state. The repository's seed script contains demonstration products only; replace those entries and images before using it for a live store.
+## Production deployment
 
-The repeatable seed script now defines 15 demonstration activewear products and only inserts missing slugs; it does not delete products, customers or orders. Existing demo products are enriched only where their SKU, MRP or subcategory is missing. Images are remote Unsplash placeholders, not Vimora product photography.
+1. Provide a dedicated PostgreSQL database and HTTPS reverse proxy. Set `NODE_ENV=production`, `APP_URL` to the public HTTPS origin, and `TRUST_PROXY_HOPS` to the exact number of trusted reverse proxy hops. Have the trusted proxy overwrite forwarded headers. Use secrets supplied by your hosting environment. Keep the database migration process and the runtime DB user separate if the hosting platform supports it. Give the runtime account data access without schema ownership.
+2. Run `npm ci`, `npm run db:generate`, and `npm run build` during build. Run `npm run db:migrate` from one release process before serving new traffic. Use `npm start` for the application process. Point readiness checks to `/health/ready` and liveness checks to `/health/live`. The app emits structured JSON logs and uses request IDs.
+3. Give the application real SMTP settings and verify delivery, password reset and verification links before requiring email verification. Configure SPF, DKIM and DMARC through your email provider. Remove the initial administrator password from the runtime environment after seeding.
+4. Configure Razorpay Test Mode credentials and register `/api/webhooks/razorpay` for `payment.captured` with a separate signing secret. Exercise captured, declined and cancelled payments using your own Razorpay Test Mode account. For an order marked **Stock review required**, replenish the relevant products and use **Allocate stock** on the order. Replace credentials and change modes together if activating live payments. [Razorpay integration checklist](https://security.razorpay.com/security/checklist/)
+5. Review customer-facing policy wording, published business details, shipping charges and product photography. The preserved storefront contains illustrative images and operational copy that require store-specific details.
 
-The product response includes `soldCount` and `recentSoldCount` from verified paid orders; the latter counts the most recent 30 days and powers the trending shelf. `POST /api/newsletter` stores an email address in MongoDB only when the visitor submits the form with consent. It does not send campaign emails; add a compliant email provider and subscriber-management workflow before using newsletter addresses for marketing.
+### Containers
 
-## 5. Admin panel
-Open the footer → **Admin portal**. Sign in with the exact `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `server/.env`. Admin APIs are protected by an 8-hour JWT:
-- `GET /api/admin/products`
-- `POST /api/admin/products`
-- `PATCH /api/admin/products/:id`
-- `DELETE /api/admin/products/:id`
-- `GET /api/admin/orders`
-- `GET /api/admin/dashboard`
+Use `docker build -t vimora .` to build the production runtime. Supply the same production environment variables when starting it and route HTTPS through your reverse proxy. Use `docker build --target build -t vimora-release .` for a separate release image containing the Prisma migration CLI. Run `npm run db:migrate` with the migration database credentials before updating the runtime. The Compose file starts only the development PostgreSQL service.
 
-The current Products tab supports create, edit, delete (unless an order references the product), Active/Draft state, featured flag, SKU, category/subcategory, description, selling price, MRP, up to 10 secure image URLs with previews, supported sizes, and aggregate stock. Discount percentage is calculated from MRP and selling price. Product search, status filter, sorting and pagination are database-backed. CSV export downloads the current filtered catalogue; CSV import accepts up to 100 rows and inserts missing slugs only, leaving existing products unchanged. Image entry is by URL; binary image upload and per-colour/per-size inventory are not implemented.
+### Backup and recovery
 
-Use the per-product **Adjust stock** control for audited stock changes. It rejects zero/invalid adjustments and negative totals, requires a reason, and records the administrator, before/after totals, date and reason in MongoDB. Creating a product with initial stock also creates a history entry. Product editing that changes aggregate stock is recorded with an automatic reason.
+Use managed point-in-time recovery if available. Take a PostgreSQL custom-format backup before a release or MongoDB cutover with `pg_dump --format=custom --file=vimora.dump "$DATABASE_URL"`. Store the backup encrypted with restricted access. Rehearse restoring it into a separate empty database using `pg_restore --exit-on-error --no-owner --dbname="$RESTORE_DATABASE_URL" vimora.dump`. Run readiness, migration status and store smoke tests on the restored database before routing traffic to it. Preserve the original MongoDB snapshot and application branch during cutover. These shell examples use POSIX variable syntax.
 
-To try these flows, sign in, create a draft product with an HTTPS image URL and several comma-separated sizes, save it, edit it and activate it, then use Adjust stock and open History. Use Export CSV, then import that file: existing slugs should be reported as skipped, not duplicated. Search, status, sorting and Previous/Next can be checked from the product list. The seed command is `npm.cmd run seed -w server` from the project root.
+### Operational scope
 
-Admin metrics and sales charts are database-derived. Customer counts and fulfilment metrics remain unavailable until customer accounts and order fulfilment are implemented. An admin dashboard UI must not be interpreted as a complete business-management system.
-
-The older sentence in this section suggesting product editing is future work is superseded by the Products-tab functionality above; order fulfilment updates are still pending.
-
-The dashboard includes product creation/deletion and order listing. Product editing and fulfilment-status updates can be added as the next iteration. API requests use `Authorization: Bearer <token>`.
-
-The admin overview now reports catalogue counts, paid sales and collected revenue, pending payments, low-stock products, daily/weekly/monthly paid sales, recent orders and best sellers from MongoDB. Customer and fulfilment statistics are unavailable because customer accounts and shipping-status workflows are not implemented. Collected revenue is not profit; expenses, refunds and product costs are not tracked. Product deletion is blocked when an order references the product; deactivate it instead to preserve order history. Product API input is validated and restricted to supported fields.
-
-## 6. Razorpay test checkout
-Razorpay's Node SDK is installed in the existing server workspace. Checkout uses the existing MongoDB `Order` collection and these APIs:
-- `POST /api/checkout/create-order` — validates guest delivery details and cart quantities, reloads product prices and stock from MongoDB, stores a pending order, then creates the Razorpay order in INR.
-- `POST /api/checkout/verify-payment` — checks the server-stored order reference and guest checkout token, validates the HMAC SHA-256 signature, fetches the payment from Razorpay, and marks the order paid only when Razorpay reports a captured payment with the matching amount and currency.
-- `POST /api/checkout/payment-status` — records failed or cancelled checkout attempts without treating frontend status as proof of payment.
-
-The browser receives only the public Razorpay Key ID. The secret stays in `server/.env`. This storefront currently has guest checkout and no customer login/User model; the server-issued checkout token binds verification/status changes to that guest order. `customerId` is therefore stored as `null` until customer accounts exist. The admin Orders tab shows order status, payment status and the captured Razorpay payment ID.
-
-Keep `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` set to Razorpay **Test Mode** credentials while testing. To test, use a test product in stock, complete checkout with Razorpay's published test payment details, then inspect the admin Orders tab. Also exercise a declined test payment and close the checkout modal; the corresponding orders should remain unpaid and show failed/cancelled payment status. Do not use Live Mode keys until you deliberately configure them after testing and account activation. Payment capture must be enabled in the Razorpay account for the server to confirm a payment as paid.
-
-If order creation fails, check the backend terminal for Razorpay's HTTP status and safe error details. `server/.env.example` contains placeholders only: replace both Razorpay values with real Test Mode credentials from your Razorpay dashboard. Never paste the Secret into chat, frontend code or logs.
-
-The checkout callback is server-verified; frontend success/failure messages alone never change an order to paid. Before production, configure Razorpay webhooks (with webhook-signature validation) to reconcile delayed notifications and payments when a customer closes the browser, and test against your own Razorpay test account and MongoDB deployment.
-
-## 7. Before launch — required business setup
-Replace every `[placeholder]` in policy pages with the legal business name, registered/operating address, support email, phone, return address, actual delivery timelines, return window, exclusions, refund process, shipping fee, tax/GST details and privacy contact. Confirm these policies match your actual operations and applicable Indian consumer, privacy, tax and e-commerce requirements; have an Indian legal professional review them. Do not publish invented contact or registration details.
-
-Also add: GST/tax invoice handling as applicable, customer account security, password reset, order tracking, accessibility checks, SEO metadata, transactional email, backups, monitoring, HTTPS, production environment variables, privacy/cookie consent where applicable, and a tested mobile checkout.
-
-## 8. Images and brand assets
-The demo catalogue uses remote Unsplash image URLs as temporary visual placeholders. Replace them with product photographs you own or are licensed to use, upload optimised WebP images to your image host/CDN, and update the product image URLs in `client/src/main.jsx` and `server/src/seed.js`. Do not assume these are actual Vimora product photos.
-
-## Folder structure
-- `client/` — React storefront and responsive styling
-- `server/` — Express API, MongoDB models, admin auth, Razorpay server endpoints
-- `server/.env.example` — configuration template
+Inventory is aggregate per product. Product imagery uses HTTPS URLs and same-origin paths. Banners and collection cards accept HTTPS image URLs. CSV import is limited to 100 rows and 1 MB. Catalogue and user exports are CSV. Monthly captured sales can be exported as Excel. Paid orders with allocated stock can be marked processing, shipped and delivered, with an optional tracking reference. Customer enquiries submitted through Contact Us appear in the Super Admin inbox. Refund processing and newsletter delivery require separate integrations.

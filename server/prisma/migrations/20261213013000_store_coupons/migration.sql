@@ -1,0 +1,8 @@
+BEGIN;
+CREATE TABLE "Coupon" (
+  "code" TEXT NOT NULL PRIMARY KEY, "percent" INTEGER NOT NULL CHECK ("percent" BETWEEN 1 AND 90),
+  "minSubtotalPaise" INTEGER NOT NULL DEFAULT 0 CHECK ("minSubtotalPaise" >= 0),
+  "active" BOOLEAN NOT NULL DEFAULT TRUE, "expiresAt" TIMESTAMP(3), "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+ALTER TABLE "Order" ADD COLUMN "couponCode" TEXT, ADD COLUMN "discountPaise" INTEGER NOT NULL DEFAULT 0 CHECK ("discountPaise" >= 0);
+COMMIT;

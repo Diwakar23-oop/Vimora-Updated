@@ -1,13 +1,16 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwind from '@tailwindcss/vite';
 
 export default defineConfig({
-  plugins: [react()],
-  server: {
-    host: '0.0.0.0',
-    allowedHosts: ['overuse-diligence-dwelled.ngrok-free.dev'],
-    proxy: {
-      '/api': 'http://localhost:5000'
-    }
-  }
-})
+  plugins: [react(), tailwind()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (/node_modules[/\\](react|react-dom|scheduler)[/\\]/.test(id)) return 'react';
+        },
+      },
+    },
+  },
+});

@@ -1,74 +1,187 @@
-import 'dotenv/config';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
-import cors from 'cors';
-import mongoose from 'mongoose';
-import jwt from 'jsonwebtoken';
-import bcrypt from 'bcryptjs';
-import { createCheckoutRouter, getRazorpayConfigStatus } from './checkout.js';
+import helmet from 'helmet';
+import compression from 'compression';
+import { persistentRateLimit } from './rate-limit.js';
+import { z, ZodError } from 'zod';
+import { configuration } from './config.js';
+import { startMailWorker } from './mail.js';
+import { db } from './db.js';
+import { accountActions, audit, identify, sessionLayer } from './auth.js';
+import { inertia } from './inertia.js';
+import { registerDiscovery } from './discovery.js';
+import { storefront } from './storefront.js';
+import { admin, invalidateDashboard } from './admin.js';
+import { owner, submitEnquiry } from './owner.js';
+import { recordStoreView } from './admin-insights.js';
+import { imageTypes, maxImageSize, permitMedia, serveMedia, uploadMedia } from './admin-media.js';
+import { customerPages } from './customer.js';
+import { accountPages, systemPages } from './system.js';
+import { catalogue } from './catalogue.js';
+import { createCheckoutRouter, razorpayWebhook } from './checkout.js';
 
-const app=express();
-app.use(cors({origin:process.env.CLIENT_URL||'http://localhost:5173'}));
-app.use(express.json({limit:'3mb'}));
-const ProductSchema=new mongoose.Schema({name:{type:String,required:true},slug:{type:String,unique:true},sku:{type:String,unique:true,sparse:true},description:String,price:{type:Number,required:true},originalPrice:Number,category:String,subcategory:String,images:[String],sizes:[String],stock:{type:Number,default:0},active:{type:Boolean,default:true},featured:{type:Boolean,default:false}},{timestamps:true});
-const OrderSchema=new mongoose.Schema({items:[{productId:String,name:String,price:Number,size:String,qty:Number}],customer:{name:String,email:String,phone:String,address:String,city:String,state:String,pincode:String},customerId:{type:mongoose.Schema.Types.ObjectId,default:null},amount:Number,currency:{type:String,default:'INR'},status:{type:String,default:'created'},paymentStatus:{type:String,enum:['pending','paid','failed','cancelled']},receipt:String,checkoutTokenHash:String,paymentId:String,razorpayOrderId:String},{timestamps:true});
-const NewsletterSchema=new mongoose.Schema({email:{type:String,required:true,unique:true,lowercase:true,trim:true}},{timestamps:true});
-const InventoryMovementSchema=new mongoose.Schema({productId:{type:mongoose.Schema.Types.ObjectId,ref:'Product',required:true,index:true},change:{type:Number,required:true},previousStock:{type:Number,required:true},newStock:{type:Number,required:true},reason:{type:String,required:true,maxlength:240},adminEmail:{type:String,required:true}},{timestamps:true});
-const Product=mongoose.model('Product',ProductSchema);const Order=mongoose.model('Order',OrderSchema);const NewsletterSubscriber=mongoose.model('NewsletterSubscriber',NewsletterSchema);const InventoryMovement=mongoose.model('InventoryMovement',InventoryMovementSchema);
-const auth=(req,res,next)=>{try{const authorization=req.headers.authorization||'';if(!process.env.JWT_SECRET||!authorization.startsWith('Bearer '))throw new Error('Invalid authorization');const admin=jwt.verify(authorization.slice(7),process.env.JWT_SECRET);if(admin.role!=='admin'||admin.email!==process.env.ADMIN_EMAIL)throw new Error('Invalid administrator role');req.admin=admin;next()}catch{return res.status(401).json({message:'Please sign in as an administrator.'})}};
-function normalizeProductInput(body,{partial=false}={}) {
-  if(!body||typeof body!=='object'||Array.isArray(body))throw new Error('Product details are required.');
-  const input={};
-  const has=field=>Object.prototype.hasOwnProperty.call(body,field);
-  if(!partial&&(!has('name')||!has('slug')||!has('price')))throw new Error('Name, slug and price are required.');
-  if(has('name')){if(typeof body.name!=='string'||!body.name.trim()||body.name.trim().length>160)throw new Error('Product name must be between 1 and 160 characters.');input.name=body.name.trim();}
-  if(has('slug')){if(typeof body.slug!=='string'||! /^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(body.slug.trim())||body.slug.trim().length>180)throw new Error('Enter a valid product slug using letters, numbers and hyphens.');input.slug=body.slug.trim().toLowerCase();}
-  if(has('sku')){if(typeof body.sku!=='string')throw new Error('SKU must be text.');if(body.sku.trim()){if(!/^[a-z0-9-]{2,64}$/i.test(body.sku.trim()))throw new Error('SKU must contain 2–64 letters, numbers or hyphens.');input.sku=body.sku.trim().toUpperCase();}}
-  if(has('description')){if(typeof body.description!=='string'||body.description.length>5000)throw new Error('Product description must be 5000 characters or fewer.');input.description=body.description.trim();}
-  if(has('price')){if(!Number.isFinite(body.price)||body.price<=0||body.price>10000000)throw new Error('Price must be a positive amount no greater than ₹1 crore.');input.price=body.price;}
-  if(has('originalPrice')){if(!Number.isFinite(body.originalPrice)||body.originalPrice<=0||body.originalPrice>10000000)throw new Error('Original price must be a positive amount no greater than ₹1 crore.');input.originalPrice=body.originalPrice;}
-  if(has('category')){if(typeof body.category!=='string'||!body.category.trim()||body.category.trim().length>80)throw new Error('Enter a valid product category.');input.category=body.category.trim();}
-  if(has('subcategory')){if(typeof body.subcategory!=='string'||body.subcategory.trim().length>80)throw new Error('Subcategory must be 80 characters or fewer.');input.subcategory=body.subcategory.trim();}
-  if(has('images')){if(!Array.isArray(body.images)||body.images.length>10||body.images.some(image=>typeof image!=='string'||image.length>2000||(!image.startsWith('/')&&!/^https:\/\//i.test(image))))throw new Error('Provide up to 10 secure image URLs or local paths.');input.images=body.images.map(image=>image.trim());}
-  if(has('sizes')){const allowedSizes=['XS','S','M','L','XL','XXL'];if(!Array.isArray(body.sizes)||body.sizes.length>20||body.sizes.some(size=>typeof size!=='string'||!allowedSizes.includes(size.trim().toUpperCase())))throw new Error('Choose valid sizes: XS, S, M, L, XL or XXL.');input.sizes=[...new Set(body.sizes.map(size=>size.trim().toUpperCase()))];}
-  if(has('stock')){if(!Number.isSafeInteger(body.stock)||body.stock<0||body.stock>1000000)throw new Error('Stock must be a whole number between 0 and 1,000,000.');input.stock=body.stock;}
-  if(has('active')){if(typeof body.active!=='boolean')throw new Error('Product status must be active or inactive.');input.active=body.active;}
-  if(has('status')){if(!['active','draft'].includes(body.status))throw new Error('Product status must be active or draft.');input.active=body.status==='active';}
-  if(has('featured')){if(typeof body.featured!=='boolean')throw new Error('Featured must be true or false.');input.featured=body.featured;}
-  if(input.originalPrice!==undefined&&input.price!==undefined&&input.originalPrice<input.price)throw new Error('Original price cannot be lower than the selling price.');
-  return input;
+export function createApp(config, template, integrations = {}) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.TRUST_PROXY_HOPS);
+  app.use(helmet({
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+    crossOriginEmbedderPolicy: false,
+    referrerPolicy: { policy: 'same-origin' },
+    contentSecurityPolicy: {
+      directives: {
+        scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
+        frameSrc: ['https://api.razorpay.com', 'https://checkout.razorpay.com'],
+        imgSrc: ["'self'", 'data:', 'https:'],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+        connectSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
+        upgradeInsecureRequests: config.production ? [] : null,
+      },
+    },
+  }));
+  app.use(compression());
+  app.use((req, res, next) => {
+    if (['POST', 'PATCH', 'DELETE'].includes(req.method) && /^\/(?:api\/(?:admin|checkout|webhooks)|account|system)(?:\/|$)/.test(req.path)) {
+      res.once('finish', () => { if (res.statusCode >= 200 && res.statusCode < 400) invalidateDashboard(); });
+    }
+    next();
+  });
+  const dist = fileURLToPath(new URL('../../client/dist/', import.meta.url));
+  app.use('/assets', express.static(dist + 'assets', { immutable: true, maxAge: '1y', fallthrough: false }));
+  app.use((req, res, next) => {
+    const start = performance.now();
+    const id = randomUUID();
+    res.set('X-Request-Id', id);
+    req.requestId = id;
+    res.on('finish', () => config.logger.info({
+      requestId: id, method: req.method, route: String(req.route?.path || 'unmatched'),
+      status: res.statusCode, durationMs: Math.round(performance.now() - start),
+    }));
+    next();
+  });
+
+  app.get('/health/live', (req, res) => res.json({ ok: true }));
+  app.get(['/health/ready', '/api/health'], async (req, res) => {
+    try {
+      await db.$queryRaw`SELECT 1 FROM "MailJob" LIMIT 1`;
+      res.json({ ok: true, database: 'available' });
+    } catch {
+      res.status(503).json({ ok: false, database: 'unavailable' });
+    }
+  });
+  app.post('/api/webhooks/razorpay', express.raw({ type: 'application/json', limit: '256kb' }), razorpayWebhook);
+
+  app.use((req, res, next) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      const origin = req.get('Origin');
+      if (origin !== config.APP_URL && (origin || req.get('Sec-Fetch-Site') !== 'same-origin')) {
+        return res.status(403).json({ message: 'Request origin could not be verified.' });
+      }
+    }
+    next();
+  });
+  app.use(express.json({ limit: '1mb' }));
+  app.use(sessionLayer(config));
+  registerDiscovery(app, config.APP_URL);
+  app.use((req, res, next) => {
+    if (/^\/(admin|system|account|bag|checkout|wishlist)(?:\/|$)/i.test(req.path)) {
+      res.set('X-Robots-Tag', 'noindex, follow');
+    }
+    next();
+  });
+  app.use(inertia(template, config.APP_URL));
+  app.use(identify);
+
+  const limiter = (scope, limit) => persistentRateLimit(scope, {
+    windowMs: 60000, limit, message: { message: 'Too many requests. Try again in a minute.' },
+  });
+  app.get('/api/products', async (req, res) => {
+    const ids = typeof req.query.ids === 'string' ? req.query.ids.split(',').filter(id => /^[a-z0-9-]{1,100}$/i.test(id)).slice(0, 100) : undefined;
+    res.json((await catalogue({ ids, limit: ids ? 100 : 24 })).products);
+  });
+  app.post('/api/newsletter', limiter('newsletter', 8), async (req, res) => {
+    const { email } = z.object({
+      email: z.string().trim().toLowerCase().max(254).email(), consent: z.literal(true),
+    }).parse(req.body);
+    await db.newsletterSubscriber.upsert({ where: { email }, create: { email }, update: {} });
+    res.json({ ok: true, message: 'Your email is subscribed to Vimora updates.' });
+  });
+  const actions = accountActions(config);
+  app.use('/account', actions);
+  app.post('/api/admin/login', (req, res) => res.redirect(307, '/account/admin/login'));
+  app.use('/api/checkout', limiter('checkout', 30), createCheckoutRouter(integrations));
+  app.get('/media/:id', serveMedia);
+  app.post('/api/admin/media', permitMedia, limiter('media-upload', 10), express.raw({ type: imageTypes, limit: maxImageSize }), uploadMedia);
+  app.post('/api/store/view', limiter('store-view', 90), recordStoreView);
+  app.post('/api/enquiries', limiter('enquiry', 5), submitEnquiry);
+  app.use('/api/admin/owner', owner);
+  app.use('/api/admin', admin);
+  app.use(customerPages());
+  app.use(accountPages());
+  app.use(systemPages(config));
+  app.use(storefront);
+  app.use((req, res) => req.path.startsWith('/api/')
+    ? res.status(404).json({ message: 'Endpoint not found.' })
+    : req.inertia('Error', { status: 404 }, 404));
+
+  app.use(async (error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    const status = error instanceof ZodError ? 400 : error.code === 'P2002' ? 409 : error.code === 'P2025' ? 404
+      : Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : 500;
+    if (status >= 500) {
+      config.logger.error({ event: 'request_failed', requestId: req.requestId, name: error.name, code: error.code });
+      await audit(db, req.user?.id, 'request.error', req.requestId).catch(() => {});
+    }
+    const message = error instanceof ZodError ? error.issues.map(({ path, message: detail }) => `${path.join('.')}: ${detail}`).join('; ')
+      : error.code === 'P2002' ? 'A record with these unique details already exists.'
+      : status >= 500 ? 'The request could not be completed.' : error.type ? 'Invalid request body.' : error.message;
+    if (req.path.startsWith('/api/') || !req.inertia) return res.status(status).json({ message });
+    return req.inertia('Error', { status }, status).catch(next);
+  });
+  return app;
 }
-app.get('/api/health',(req,res)=>res.json({ok:true,service:'Vimora API'}));
-app.get('/api/products',async(req,res)=>{try{const trendingSince=new Date(Date.now()-30*24*60*60*1000);const [rows,sales]=await Promise.all([Product.find({active:true}).sort({createdAt:-1}),Order.aggregate([{$match:{status:'paid'}},{$unwind:'$items'},{$group:{_id:'$items.productId',soldCount:{$sum:'$items.qty'},recentSoldCount:{$sum:{$cond:[{$gte:['$createdAt',trendingSince]},'$items.qty',0]}}}}])]);const salesByProduct=new Map(sales.map(row=>[String(row._id),{soldCount:row.soldCount,recentSoldCount:row.recentSoldCount}]));res.json(rows.map(product=>({...product.toObject(),soldCount:salesByProduct.get(String(product._id))?.soldCount||0,recentSoldCount:salesByProduct.get(String(product._id))?.recentSoldCount||0})))}catch(e){res.status(500).json({message:'Could not load products'})}});
-app.post('/api/newsletter',async(req,res)=>{const email=String(req.body?.email||'').trim().toLowerCase();if(req.body?.consent!==true||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res.status(400).json({message:'Enter a valid email address and consent to receive updates.'});try{await NewsletterSubscriber.updateOne({email},{$setOnInsert:{email}},{upsert:true});res.json({ok:true,message:'Thanks — your email has been saved for Vimora updates.'})}catch(e){if(e.code===11000)return res.json({ok:true,message:'This email is already subscribed.'});res.status(500).json({message:'Could not save your newsletter subscription.'})}});
-app.post('/api/admin/login',async(req,res)=>{const {email,password}=req.body||{};if(!process.env.ADMIN_EMAIL||!process.env.ADMIN_PASSWORD||!process.env.JWT_SECRET)return res.status(503).json({message:'Admin credentials are not configured in server .env'});const valid=email===process.env.ADMIN_EMAIL&&password===process.env.ADMIN_PASSWORD;if(!valid)return res.status(401).json({message:'Invalid email or password'});const token=jwt.sign({email,role:'admin'},process.env.JWT_SECRET,{expiresIn:'8h'});res.json({token,expiresIn:'8h'})});
-app.get('/api/admin/products',auth,async(req,res)=>{try{const filter={};if(req.query.q){const query=String(req.query.q).trim().slice(0,100).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');filter.$or=[{name:{$regex:query,$options:'i'}},{slug:{$regex:query,$options:'i'}},{sku:{$regex:query,$options:'i'}},{category:{$regex:query,$options:'i'}},{subcategory:{$regex:query,$options:'i'}}]}if(req.query.category)filter.category=String(req.query.category).slice(0,80);if(req.query.status==='active')filter.active=true;if(req.query.status==='draft')filter.active=false;const sortMap={'newest':{createdAt:-1},'oldest':{createdAt:1},'name-asc':{name:1},'price-asc':{price:1},'price-desc':{price:-1},'stock-asc':{stock:1},'stock-desc':{stock:-1}};const sort=sortMap[req.query.sort]||sortMap.newest;if(req.query.page===undefined&&req.query.pageSize===undefined)return res.json(await Product.find(filter).sort(sort));const page=Math.max(1,Math.min(100000,Number.parseInt(req.query.page,10)||1));const pageSize=Math.max(1,Math.min(100,Number.parseInt(req.query.pageSize,10)||20));const [products,total]=await Promise.all([Product.find(filter).sort(sort).skip((page-1)*pageSize).limit(pageSize),Product.countDocuments(filter)]);res.json({products,total,page,pageSize})}catch(error){console.error('Could not load admin products:',error.message);res.status(500).json({message:'Could not load products'})}});
-app.get('/api/admin/products/:id/inventory-history',auth,async(req,res)=>{try{if(!mongoose.isValidObjectId(req.params.id))return res.status(400).json({message:'Invalid product ID.'});res.json(await InventoryMovement.find({productId:req.params.id}).sort({createdAt:-1}).limit(100).lean())}catch(error){console.error('Could not load inventory history:',error.message);res.status(500).json({message:'Could not load inventory history.'})}});
-app.post('/api/admin/products/:id/stock',auth,async(req,res)=>{try{if(!mongoose.isValidObjectId(req.params.id))return res.status(400).json({message:'Invalid product ID.'});const {change,reason}=req.body||{};if(!Number.isSafeInteger(change)||change===0||Math.abs(change)>1000000||typeof reason!=='string'||!reason.trim()||reason.trim().length>240)return res.status(400).json({message:'Provide a non-zero whole-number adjustment and a reason of 1–240 characters.'});const product=await Product.findOneAndUpdate({_id:req.params.id,...(change<0?{stock:{$gte:-change}}:{stock:{$lte:1000000-change}})},{$inc:{stock:change}},{new:true});if(!product)return res.status(409).json({message:'Product not found or adjustment would result in invalid stock.'});await InventoryMovement.create({productId:product._id,change,previousStock:product.stock-change,newStock:product.stock,reason:reason.trim(),adminEmail:req.admin.email});res.json(product)}catch(error){console.error('Could not adjust stock:',error.message);res.status(500).json({message:'Could not adjust product stock.'})}});
-app.get('/api/admin/orders',auth,async(req,res)=>{try{res.json(await Order.find().select('-checkoutTokenHash').sort({createdAt:-1}).limit(200))}catch{res.status(500).json({message:'Could not load orders'})}});
-app.get('/api/admin/dashboard',auth,async(req,res)=>{try{const now=new Date();const dayStart=new Date(now);dayStart.setUTCHours(0,0,0,0);const dailyStart=new Date(dayStart);dailyStart.setUTCDate(dailyStart.getUTCDate()-6);const weeklyStart=new Date(dayStart);weeklyStart.setUTCDate(weeklyStart.getUTCDate()-55);const monthlyStart=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-11,1));const salesSeries=(format,since)=>Order.aggregate([{$match:{paymentStatus:'paid',createdAt:{$gte:since}}},{$group:{_id:{$dateToString:{format,date:'$createdAt',timezone:'UTC'}},sales:{$sum:'$amount'},orders:{$sum:1}}},{$sort:{_id:1}}]);const [totalProducts,totalOrders,paidSummary,pendingPayments,lowStockProducts,dailySales,weeklySales,monthlySales,bestSelling,recentOrders]=await Promise.all([Product.countDocuments(),Order.countDocuments(),Order.aggregate([{$match:{paymentStatus:'paid'}},{$group:{_id:null,orders:{$sum:1},revenue:{$sum:'$amount'}}}]),Order.countDocuments({paymentStatus:'pending'}),Product.find({active:true,stock:{$lte:5}}).select('name slug stock category').sort({stock:1}).limit(10),salesSeries('%Y-%m-%d',dailyStart),salesSeries('%G-W%V',weeklyStart),salesSeries('%Y-%m',monthlyStart),Order.aggregate([{$match:{paymentStatus:'paid'}},{$unwind:'$items'},{$group:{_id:'$items.productId',name:{$first:'$items.name'},quantity:{$sum:'$items.qty'},revenue:{$sum:{$multiply:['$items.price','$items.qty']}}}},{$sort:{quantity:-1}},{$limit:5}]),Order.find().select('-checkoutTokenHash').sort({createdAt:-1}).limit(6)]);const paid=paidSummary[0]||{orders:0,revenue:0};res.json({stats:{totalProducts,totalCustomers:null,totalOrders,totalSales:paid.orders,totalRevenue:paid.revenue,pendingOrders:pendingPayments,deliveredOrders:null,cancelledOrders:null,lowStockProducts:lowStockProducts.length},sales:{daily:dailySales,weekly:weeklySales,monthly:monthlySales},recentOrders,bestSelling,lowStock:lowStockProducts,customerMetricsAvailable:false,fulfilmentMetricsAvailable:false})}catch(error){console.error('Could not load admin dashboard:',error.message);res.status(500).json({message:'Could not load dashboard analytics'})}});
-app.post('/api/admin/products',auth,async(req,res)=>{try{const input=normalizeProductInput(req.body);const p=await Product.create(input);if(input.stock)await InventoryMovement.create({productId:p._id,change:input.stock,previousStock:0,newStock:input.stock,reason:'Initial product stock',adminEmail:req.admin.email});res.status(201).json(p)}catch(e){res.status(e.code===11000?409:400).json({message:e.code===11000?'A product with this slug or SKU already exists.':e.message||'Could not create product.'})}});
-app.post('/api/admin/products/import',auth,async(req,res)=>{
-  try{
-    const {products}=req.body||{};
-    if(!Array.isArray(products)||products.length<1||products.length>100)return res.status(400).json({message:'Import must contain between 1 and 100 products.'});
-    const inputs=products.map(row=>normalizeProductInput(row));
-    if(inputs.some(row=>!row.name||!row.slug||!Number.isFinite(row.price)))return res.status(400).json({message:'Every imported product needs a name, slug and selling price.'});
-    const slugs=new Set();
-    for(const row of inputs){if(slugs.has(row.slug))return res.status(400).json({message:`Duplicate slug in import file: ${row.slug}`});slugs.add(row.slug)}
-    const result=await Product.bulkWrite(inputs.map(row=>({updateOne:{filter:{slug:row.slug},update:{$setOnInsert:row},upsert:true}})),{ordered:false});
-    const upserted=result.getUpsertedIds?.()||Object.entries(result.upsertedIds||{}).map(([index,_id])=>({index:Number(index),_id}));
-    const movements=upserted.filter(({index})=>inputs[index]?.stock>0).map(({index,_id})=>({productId:_id,change:inputs[index].stock,previousStock:0,newStock:inputs[index].stock,reason:'Initial stock from CSV import',adminEmail:req.admin.email}));
-    if(movements.length)await InventoryMovement.insertMany(movements);
-    res.status(201).json({created:result.upsertedCount,skipped:inputs.length-result.upsertedCount});
-  }catch(error){
-    console.error('Could not import products:',error.message);
-    res.status(error.code===11000?409:400).json({message:error.message||'Could not import products.'});
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const config = configuration();
+    const templateUrl = new URL('../../client/dist/index.html', import.meta.url);
+    const loadTemplate = () => readFile(templateUrl, 'utf8');
+    const template = config.production ? await loadTemplate() : loadTemplate;
+    await db.$connect();
+    const prune = async () => {
+      const now = new Date();
+      try {
+        await Promise.all([
+          db.session.deleteMany({ where: { expiresAt: { lte: now } } }),
+          db.accountToken.deleteMany({ where: { expiresAt: { lte: now } } }),
+          db.rateLimitBucket.deleteMany({ where: { expiresAt: { lte: now } } }),
+          db.mailJob.deleteMany({ where: { state: { in: ['delivered', 'failed', 'skipped'] }, updatedAt: { lt: new Date(now.getTime() - 30 * 86400000) } } }),
+        ]);
+      } catch {
+        config.logger.error({ event: 'expired_credentials_cleanup_failed' });
+      }
+    };
+    const stopMail = startMailWorker(config);
+    const cleanup = setInterval(prune, 60 * 60 * 1000).unref();
+    void prune();
+    const server = createApp(config, template).listen(config.PORT, () => config.logger.info({ event: 'listening', port: config.PORT }));
+    async function shutdown() {
+      const timeout = setTimeout(() => process.exit(1), 10000).unref();
+      clearInterval(cleanup);
+      server.close(async () => {
+        await stopMail();
+        await db.$disconnect();
+        clearTimeout(timeout);
+      });
+    }
+    process.once('SIGTERM', shutdown);
+    process.once('SIGINT', shutdown);
+  } catch (error) {
+    console.error('Vimora startup failed:', error.code || error.name);
+    await db.$disconnect();
+    process.exitCode = 1;
   }
-});
-app.patch('/api/admin/products/:id',auth,async(req,res)=>{try{if(!mongoose.isValidObjectId(req.params.id))return res.status(400).json({message:'Invalid product ID.'});const input=normalizeProductInput(req.body,{partial:true});if(!Object.keys(input).length)return res.status(400).json({message:'No valid product fields were provided.'});const previous=await Product.findById(req.params.id);if(!previous)return res.status(404).json({message:'Product not found'});const p=await Product.findByIdAndUpdate(req.params.id,input,{new:true,runValidators:true});if(!p)return res.status(404).json({message:'Product not found'});if(input.stock!==undefined&&input.stock!==previous.stock)await InventoryMovement.create({productId:p._id,change:input.stock-previous.stock,previousStock:previous.stock,newStock:input.stock,reason:'Stock changed during product edit',adminEmail:req.admin.email});res.json(p)}catch(e){res.status(e.code===11000?409:400).json({message:e.code===11000?'A product with this slug or SKU already exists.':e.message||'Could not update product.'})}});
-app.delete('/api/admin/products/:id',auth,async(req,res)=>{try{if(!mongoose.isValidObjectId(req.params.id))return res.status(400).json({message:'Invalid product ID.'});const product=await Product.findById(req.params.id);if(!product)return res.status(404).json({message:'Product not found'});if(await Order.exists({'items.productId':String(product._id)}))return res.status(409).json({message:'This product is referenced by an order. Deactivate it instead to preserve order history.'});await product.deleteOne();res.json({ok:true})}catch(error){console.error('Could not delete product:',error.message);res.status(500).json({message:'Could not delete product'})}});
-app.use('/api/checkout',createCheckoutRouter({Product,Order}));
-const port=process.env.PORT||5000;
-const razorpayStatus=getRazorpayConfigStatus();
-if(!razorpayStatus.keyIdPresent||!razorpayStatus.keyIdMatchesMode||razorpayStatus.keyIdIsPlaceholder||!razorpayStatus.keySecretPresent||razorpayStatus.keySecretIsPlaceholder){console.warn('Razorpay configuration is incomplete or contains sample values:',razorpayStatus)}
-mongoose.connect(process.env.MONGODB_URI||'mongodb://127.0.0.1:27017/Vimora').then(()=>{console.log('MongoDB connected');app.listen(port,()=>console.log(`Vimora API listening on ${port}`))}).catch(e=>{console.error('MongoDB connection failed:',e.message);process.exit(1)});
+}

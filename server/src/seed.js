@@ -1,6 +1,8 @@
 import 'dotenv/config';
-import mongoose from 'mongoose';
-import Product from './seed-model.js';
+import bcrypt from 'bcryptjs';
+import { z } from 'zod';
+import { db } from './db.js';
+import { password, permissions } from './auth.js';
 
 const products = [
   { slug: 'v01', name: 'Sculpt Seamless Leggings', sku: 'VEE-LEG-001', category: 'WOMEN', subcategory: 'Leggings', price: 2499, originalPrice: 2999, description: 'Sculpting, squat-proof leggings with a seamless high-rise waistband for strength sessions and everyday movement.', image: 'https://images.unsplash.com/photo-1506629905607-d9a5f8f3d7a5?auto=format&fit=crop&w=900&q=85', sizes: ['XS', 'S', 'M', 'L', 'XL'], stock: 30, featured: true },
@@ -20,25 +22,55 @@ const products = [
   { slug: 'recovery-fleece-pant', name: 'Recovery Fleece Pant', sku: 'VEE-PNT-015', category: 'UNISEX', subcategory: 'Joggers', price: 2999, originalPrice: 3499, description: 'A cosy brushed-fleece pant with a relaxed profile for recovery days and post-training comfort.', image: 'https://images.unsplash.com/photo-1552902865-b72c031ac5ea?auto=format&fit=crop&w=900&q=85', sizes: ['S', 'M', 'L', 'XL', 'XXL'], stock: 13, featured: true }
 ];
 
-await mongoose.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/Vimora');
-let inserted = 0;
-let enriched = 0;
-for (const row of products) {
-  const existing = await Product.findOne({ slug: row.slug });
-  if (!existing) {
-    await Product.create({ ...row, description: row.description, images: [row.image], active: true });
-    inserted += 1;
-    continue;
-  }
-  const missingFields = {};
-  for (const field of ['sku', 'originalPrice', 'subcategory']) {
-    if (existing[field] == null || existing[field] === '') missingFields[field] = row[field];
-  }
-  if (existing.featured == null) missingFields.featured = Boolean(row.featured);
-  if (Object.keys(missingFields).length) {
-    await Product.updateOne({ _id: existing._id }, { $set: missingFields });
-    enriched += 1;
-  }
+async function initialize() {
+  await db.$transaction(async tx => {
+    await tx.permission.createMany({ data: permissions.map(key => ({ key })), skipDuplicates: true });
+    const defaults = {
+      'Super Admin': permissions,
+      Admin: permissions.filter(key => key !== 'system.manage'),
+      User: [],
+      'View only': ['dashboard.view', 'products.view', 'orders.view'],
+    };
+    for (const [name, keys] of Object.entries(defaults)) {
+      const role = await tx.role.upsert({ where: { name }, update: {}, create: {
+        name, system: true, permissions: { create: keys.map(permissionKey => ({ permissionKey })) },
+      } });
+      if (name === 'Super Admin') await tx.rolePermission.createMany({
+        data: keys.map(permissionKey => ({ roleId: role.id, permissionKey })), skipDuplicates: true,
+      });
+    }
+    await tx.settings.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } });
+    if (await tx.userRole.count({ where: { role: { name: 'Super Admin' } } })) return;
+    const email = z.string().trim().toLowerCase().email().parse(process.env.ADMIN_EMAIL);
+    if (!password.safeParse(process.env.ADMIN_PASSWORD).success || /^replace[-_]/i.test(process.env.ADMIN_PASSWORD)) {
+      throw new Error('Set ADMIN_PASSWORD to a strong bootstrap password of at least 12 characters and at most 72 bytes.');
+    }
+    const passwordHash = await bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
+    await tx.user.create({ data: {
+      email, name: 'Vimora Administrator', verifiedAt: new Date(), passwordHash,
+      roles: { create: { role: { connect: { name: 'Super Admin' } } } },
+    } });
+  }, { timeout: 15000 });
 }
-console.log(`Sample catalogue seed complete: ${inserted} inserted, ${enriched} existing products enriched; no products were deleted.`);
-await mongoose.disconnect();
+
+async function seedDemo() {
+  for (const { image, ...data } of products) {
+    const existing = await db.product.findUnique({ where: { slug: data.slug } });
+    if (!existing) {
+      await db.product.create({ data: { ...data, images: [image] } });
+      continue;
+    }
+    const missing = Object.fromEntries(['sku', 'originalPrice', 'subcategory']
+      .filter(field => existing[field] == null || existing[field] === '').map(field => [field, data[field]]));
+    if (Object.keys(missing).length) await db.product.update({ where: { id: existing.id }, data: missing });
+  }
+  console.log('Demo catalogue seed completed.');
+}
+
+try {
+  await initialize();
+  if (process.argv.includes('--demo')) await seedDemo();
+  console.log('Authorization and settings seed completed.');
+} finally {
+  await db.$disconnect();
+}

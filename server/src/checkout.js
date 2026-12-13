@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import mongoose from 'mongoose';
+import { db, lockedProduct, publicProductWhere } from './db.js';
+import { allocateOrderStock, lockOrder } from './order-stock.js';
 import Razorpay from 'razorpay';
+import { appendOrderEvent } from './customer.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^[0-9+()\-\s]{8,20}$/;
@@ -41,28 +43,10 @@ function createRazorpayClient() {
   return new Razorpay({ key_id: RAZORPAY_KEY_ID, key_secret: RAZORPAY_KEY_SECRET });
 }
 
-function redactCredential(value) {
-  let text = String(value || '');
-  for (const credential of [process.env.RAZORPAY_KEY_ID, process.env.RAZORPAY_KEY_SECRET]) {
-    if (credential) text = text.split(credential).join('[REDACTED]');
-  }
-  return text.slice(0, 300);
-}
-
-function razorpayErrorDetails(error) {
-  const apiError = error?.error || error?.response?.data?.error;
-  const details = {};
-  for (const field of ['code', 'description', 'source', 'step', 'reason']) {
-    if (typeof apiError?.[field] === 'string') details[field] = redactCredential(apiError[field]);
-  }
-  const statusCode = Number.isInteger(error?.statusCode)
-    ? error.statusCode
-    : Number.isInteger(error?.response?.status) ? error.response.status : undefined;
-  const message = details.description ||
-    (typeof error?.message === 'string' && error.message) ||
-    (typeof error === 'string' && error) ||
-    'Unknown Razorpay API error';
-  return { message: redactCredential(message), statusCode, details };
+function logCheckoutError(event, error) {
+  const rawCode = error?.error?.code || error?.code;
+  const code = typeof rawCode === 'string' && /^[a-z0-9_]{1,80}$/i.test(rawCode) ? rawCode : null;
+  console.error(JSON.stringify({ event, code, status: Number.isInteger(error?.statusCode) ? error.statusCode : null }));
 }
 
 function normalizeCustomer(value) {
@@ -105,121 +89,193 @@ function validPaymentId(value) {
   return typeof value === 'string' && /^pay_[a-zA-Z0-9]+$/.test(value);
 }
 
-export function createCheckoutRouter({ Product, Order }) {
+const checkoutError = (status, message) => Object.assign(new Error(message), { status });
+const couponCode = value => {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !/^[a-z0-9-]{3,24}$/i.test(value.trim())) throw checkoutError(400, 'Enter a valid coupon code.');
+  return value.trim().toUpperCase();
+};
+
+async function validateCart(items) {
+  if (!Array.isArray(items) || items.length === 0 || items.length > 20) throw checkoutError(400, 'Choose 1 to 20 cart items.');
+  const seenItems = new Set();
+  const verifiedItems = [];
+  let totalPaise = 0;
+
+  const requested = items.map(item => item?.productId).filter(id => typeof id === 'string' && id.length <= 100);
+  const rows = await db.product.findMany({ where: {
+    ...publicProductWhere, OR: [{ id: { in: requested } }, { slug: { in: requested } }],
+  } });
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const bySlug = new Map(rows.map(row => [row.slug, row]));
+  const quantities = new Map();
+  for (const item of items) {
+    if (
+      !item || typeof item !== 'object' ||
+      typeof item.productId !== 'string' || item.productId.length > 100 ||
+      typeof item.size !== 'string' || !item.size.trim() || item.size.length > 30 ||
+      !Number.isSafeInteger(item.qty) || item.qty < 1 || item.qty > 10
+    ) {
+      throw checkoutError(400, 'The cart contains an invalid product or quantity.');
+    }
+
+    const product = byId.get(item.productId) || bySlug.get(item.productId);
+    if (
+      !product || !product.active ||
+      !Array.isArray(product.sizes) || !product.sizes.includes(item.size) ||
+      !Number.isSafeInteger(product.stock) || product.stock < item.qty ||
+      !Number.isFinite(Number(product.price)) || product.price <= 0
+    ) {
+      throw checkoutError(400, `Unavailable product, size, or stock: ${item.productId}`);
+    }
+
+    const itemKey = `${product.id}:${item.size}`;
+    if (seenItems.has(itemKey)) {
+      throw checkoutError(400, 'The cart contains a duplicate product and size.');
+    }
+    seenItems.add(itemKey);
+    const quantity = (quantities.get(product.id) || 0) + item.qty;
+    if (quantity > product.stock) throw checkoutError(400, 'The combined quantity exceeds available stock.');
+    quantities.set(product.id, quantity);
+
+    const unitPricePaise = Math.round(product.price * 100);
+    const lineTotalPaise = unitPricePaise * item.qty;
+    if (!Number.isSafeInteger(lineTotalPaise) || !Number.isSafeInteger(totalPaise + lineTotalPaise)) {
+      throw checkoutError(400, 'The cart total is outside the supported payment range.');
+    }
+    totalPaise += lineTotalPaise;
+    verifiedItems.push({
+      productId: String(product.id),
+      name: product.name,
+      price: unitPricePaise / 100,
+      size: item.size,
+      qty: item.qty
+    });
+  }
+
+  return { verifiedItems, quantities, byId, subtotalPaise: totalPaise };
+}
+
+async function priceCoupon(source, code, subtotalPaise) {
+  if (!code) return 0;
+  const coupon = await source.coupon.findUnique({ where: { code } });
+  if (!coupon?.active || (coupon.expiresAt && coupon.expiresAt <= new Date())) throw checkoutError(400, 'This coupon is invalid or expired.');
+  if (subtotalPaise < coupon.minSubtotalPaise) throw checkoutError(400, 'Your bag does not meet the coupon minimum.');
+  return Number(BigInt(subtotalPaise) * BigInt(coupon.percent) / 100n);
+}
+
+export function createCheckoutRouter({ paymentClient = createRazorpayClient } = {}) {
   const router = express.Router();
+
+  router.post('/quote', async (req, res) => {
+    try {
+      const { subtotalPaise } = await validateCart(req.body?.items);
+      const code = couponCode(req.body?.coupon);
+      const discountPaise = await priceCoupon(db, code, subtotalPaise);
+      return res.json({ code, subtotalPaise, discountPaise, totalPaise: subtotalPaise - discountPaise });
+    } catch (error) {
+      if (error.status === 400) return res.status(400).json({ message: error.message });
+      throw error;
+    }
+  });
 
   router.post('/create-order', async (req, res) => {
     let savedOrder;
     let razorpayRequestFailed = false;
     try {
-      const { items, customer: customerInput } = req.body || {};
+      const { items, customer: customerInput, attemptToken } = req.body || {};
+      if (attemptToken !== undefined && (typeof attemptToken !== 'string' || !/^[a-f0-9]{64}$/.test(attemptToken))) {
+        return res.status(400).json({ message: 'Invalid checkout attempt.' });
+      }
       const customer = normalizeCustomer(customerInput);
       if (!Array.isArray(items) || items.length === 0 || items.length > 20 || !customer) {
         return res.status(400).json({ message: 'Enter valid delivery details and choose 1–20 cart items.' });
       }
 
-      const client = createRazorpayClient();
-      const seenItems = new Set();
-      const verifiedItems = [];
-      let totalPaise = 0;
-
-      for (const item of items) {
-        if (
-          !item || typeof item !== 'object' ||
-          typeof item.productId !== 'string' || item.productId.length > 100 ||
-          typeof item.size !== 'string' || !item.size.trim() || item.size.length > 30 ||
-          !Number.isSafeInteger(item.qty) || item.qty < 1 || item.qty > 10
-        ) {
-          return res.status(400).json({ message: 'The cart contains an invalid product or quantity.' });
+      const checkoutToken = attemptToken || crypto.randomBytes(32).toString('hex');
+      const checkoutTokenHash = digestCheckoutToken(checkoutToken).toString('hex');
+      const client = paymentClient();
+      const { verifiedItems, quantities, byId, subtotalPaise } = await validateCart(items);
+      const code = couponCode(req.body?.coupon);
+      const receipt = `Vimora_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+      const existing = attemptToken && await db.order.findUnique({
+        where: { checkoutTokenHash }, include: { items: true, customer: true },
+      });
+      if (existing) {
+        const sameCustomer = existing.customerId === (req.user?.id ?? null) &&
+          Object.keys(customer).every(key => existing.customer?.[key] === customer[key]);
+        const sameItems = verifiedItems.length === existing.items.length && verifiedItems.every(item =>
+          existing.items.some(previous => previous.productId === item.productId && previous.size === item.size && previous.qty === item.qty));
+        if (!sameCustomer || !sameItems || code !== existing.couponCode || existing.paymentStatus !== 'pending' || !existing.razorpayOrderId) {
+          return res.status(409).json({ message: 'This checkout attempt is already in use or finished.' });
         }
-
-        const product = mongoose.isValidObjectId(item.productId)
-          ? await Product.findById(item.productId)
-          : await Product.findOne({ slug: item.productId });
-        if (
-          !product || !product.active ||
-          !Array.isArray(product.sizes) || !product.sizes.includes(item.size) ||
-          !Number.isSafeInteger(product.stock) || product.stock < item.qty ||
-          !Number.isFinite(product.price) || product.price <= 0
-        ) {
-          return res.status(400).json({ message: `Unavailable product, size, or stock: ${item.productId}` });
-        }
-
-        const itemKey = `${product._id}:${item.size}`;
-        if (seenItems.has(itemKey)) {
-          return res.status(400).json({ message: 'The cart contains a duplicate product and size.' });
-        }
-        seenItems.add(itemKey);
-
-        const unitPricePaise = Math.round(product.price * 100);
-        const lineTotalPaise = unitPricePaise * item.qty;
-        if (!Number.isSafeInteger(lineTotalPaise) || !Number.isSafeInteger(totalPaise + lineTotalPaise)) {
-          return res.status(400).json({ message: 'The cart total is outside the supported payment range.' });
-        }
-        totalPaise += lineTotalPaise;
-        verifiedItems.push({
-          productId: String(product._id),
-          name: product.name,
-          price: unitPricePaise / 100,
-          size: item.size,
-          qty: item.qty
+        return res.json({
+          orderId: existing.razorpayOrderId, localOrderId: existing.id, checkoutToken,
+          amount: Math.round(Number(existing.amount) * 100), amountRupees: Number(existing.amount),
+          currency: existing.currency, discountPaise: existing.discountPaise, keyId: process.env.RAZORPAY_KEY_ID,
+          items: existing.items.map(({ productId, name, price, size, qty }) => ({ productId, name, price: Number(price), size, qty })),
         });
       }
-
-      const receipt = `Vimora_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
-      const checkoutToken = crypto.randomBytes(32).toString('hex');
-      savedOrder = await Order.create({
-        items: verifiedItems,
-        customer,
-        customerId: null,
-        amount: totalPaise / 100,
+      savedOrder = await db.$transaction(async tx => {
+        for (const id of [...quantities.keys()].sort()) {
+          const product = await lockedProduct(tx, id);
+          if (!product?.active || product.stock < quantities.get(id) || product.price.toString() !== byId.get(id).price.toString()
+            || verifiedItems.some(item => item.productId === id && !product.sizes.includes(item.size))) {
+            throw Object.assign(new Error('A product changed during checkout. Refresh your bag and retry.'), { status: 409 });
+          }
+        }
+        if (code) await tx.$queryRaw`SELECT code FROM "Coupon" WHERE code = ${code} FOR UPDATE`;
+        const discountPaise = await priceCoupon(tx, code, subtotalPaise);
+        return tx.order.create({ data: {
+        items: { create: verifiedItems },
+        events: { create: { stage: 'placed' } },
+        customer: { create: customer },
+        customerId: req.user?.id,
+        amount: (subtotalPaise - discountPaise) / 100,
+        couponCode: code, discountPaise,
         currency: 'INR',
         status: 'pending',
         paymentStatus: 'pending',
         receipt,
-        checkoutTokenHash: digestCheckoutToken(checkoutToken).toString('hex')
+        checkoutTokenHash
+        } });
       });
 
       let paymentOrder;
       try {
         paymentOrder = await client.orders.create({
-          amount: totalPaise,
+          amount: Math.round(Number(savedOrder.amount) * 100),
           currency: 'INR',
           receipt,
-          notes: { localOrderId: String(savedOrder._id) }
+          notes: { localOrderId: String(savedOrder.id) }
         });
       } catch (error) {
         razorpayRequestFailed = true;
         throw error;
       }
-      savedOrder.razorpayOrderId = paymentOrder.id;
-      await savedOrder.save();
+      await db.order.update({ where: { id: savedOrder.id }, data: { razorpayOrderId: paymentOrder.id } });
 
       return res.status(201).json({
         orderId: paymentOrder.id,
-        localOrderId: String(savedOrder._id),
+        localOrderId: String(savedOrder.id),
         checkoutToken,
         amount: paymentOrder.amount,
-        amountRupees: savedOrder.amount,
+        amountRupees: Number(savedOrder.amount),
+        discountPaise: savedOrder.discountPaise,
         currency: paymentOrder.currency,
         keyId: process.env.RAZORPAY_KEY_ID,
         items: verifiedItems
       });
     } catch (error) {
-      if (savedOrder?._id) {
-        await Order.updateOne(
-          { _id: savedOrder._id, paymentStatus: 'pending' },
-          { $set: { paymentStatus: 'failed' } }
-        ).catch(updateError => console.error('Could not mark the incomplete checkout as failed:', {
-          message: redactCredential(updateError?.message || String(updateError))
-        }));
+      if (savedOrder?.id) {
+        await db.$transaction(async tx => {
+          const changed = await tx.order.updateMany({ where: { id: savedOrder.id, paymentStatus: 'pending' }, data: { paymentStatus: 'failed' } });
+          if (changed.count) await appendOrderEvent(tx, savedOrder.id, 'payment_failed');
+        }).catch(updateError => logCheckoutError('checkout_update_failed', updateError));
       }
-      const gatewayError = razorpayErrorDetails(error);
-      console.error('Could not create Razorpay checkout order:', {
-        message: gatewayError.message,
-        statusCode: gatewayError.statusCode ?? null,
-        details: gatewayError.details
-      });
+      if (error.code === 'P2002') return res.status(409).json({ message: 'Checkout is already being prepared. Retry in a moment.' });
+      if (error.status === 409 || error.status === 400) return res.status(error.status).json({ message: error.message });
+      logCheckoutError('checkout_create_failed', error);
       const notConfigured = error.code === 'RAZORPAY_CONFIG';
       return res.status(notConfigured ? 503 : razorpayRequestFailed ? 502 : 500).json({
         message: notConfigured
@@ -240,7 +296,7 @@ export function createCheckoutRouter({ Product, Order }) {
       } = req.body || {};
 
       if (
-        !mongoose.isValidObjectId(localOrderId) ||
+        (typeof localOrderId !== 'string' || localOrderId.length > 100) ||
         typeof submittedOrderId !== 'string' ||
         !validPaymentId(paymentId) ||
         typeof signature !== 'string' || !/^[a-f0-9]{64}$/i.test(signature)
@@ -248,7 +304,7 @@ export function createCheckoutRouter({ Product, Order }) {
         return res.status(400).json({ message: 'Invalid payment verification details.' });
       }
 
-      const order = await Order.findById(localOrderId);
+      const order = await db.order.findUnique({ where: { id: localOrderId } });
       if (!order || !ownsCheckout(order, checkoutToken) || order.razorpayOrderId !== submittedOrderId) {
         return res.status(404).json({ message: 'The checkout order could not be verified.' });
       }
@@ -267,7 +323,7 @@ export function createCheckoutRouter({ Product, Order }) {
 
       let client;
       try {
-        client = createRazorpayClient();
+        client = paymentClient();
       } catch (error) {
         if (error.code === 'RAZORPAY_CONFIG') {
           return res.status(503).json({ message: 'Payment verification is not configured for the current Razorpay mode.' });
@@ -285,41 +341,18 @@ export function createCheckoutRouter({ Product, Order }) {
         return res.status(409).json({ message: 'Razorpay has not confirmed a captured payment for this order.' });
       }
 
-      if (order.paymentStatus === 'paid') {
-        if (order.paymentId === paymentId) {
-          return res.json({ ok: true, orderId: String(order._id), status: order.status, paymentStatus: 'paid' });
-        }
-        return res.status(409).json({ message: 'This order has already been paid with a different payment.' });
-      }
-
-      const paidOrder = await Order.findOneAndUpdate(
-        { _id: order._id, razorpayOrderId: order.razorpayOrderId, paymentStatus: { $ne: 'paid' } },
-        { $set: { status: 'paid', paymentStatus: 'paid', paymentId } },
-        { new: true }
-      );
-      if (!paidOrder) {
-        const latestOrder = await Order.findById(order._id);
-        if (latestOrder?.paymentStatus === 'paid' && latestOrder.paymentId === paymentId) {
-          return res.json({ ok: true, orderId: String(latestOrder._id), status: latestOrder.status, paymentStatus: 'paid' });
-        }
-        return res.status(409).json({ message: 'This order has already been processed.' });
-      }
-
-      const stockUpdates = await Promise.all(paidOrder.items.map(item => Product.updateOne(
-        { _id: item.productId, stock: { $gte: item.qty } },
-        { $inc: { stock: -item.qty } }
-      )));
-      if (stockUpdates.some(result => result.matchedCount !== 1)) {
-        console.error(`Paid order ${paidOrder._id} contains a product that is no longer available.`);
-      }
+      const paidOrder = await confirmCapturedOrder(order, paymentId);
+      if (!paidOrder) return res.status(409).json({ message: 'This order was already paid with a different payment.' });
+      if (!paidOrder.customerId) req.session.confirmedOrderId = paidOrder.id;
       return res.json({
         ok: true,
-        orderId: String(paidOrder._id),
+        orderId: String(paidOrder.id),
         status: paidOrder.status,
-        paymentStatus: paidOrder.paymentStatus
+        paymentStatus: paidOrder.paymentStatus,
+        stockReview: paidOrder.stockReview
       });
     } catch (error) {
-      console.error('Could not verify Razorpay payment:', error.message);
+      logCheckoutError('checkout_verify_failed', error);
       return res.status(500).json({ message: 'Could not verify the payment. Contact support before retrying.' });
     }
   });
@@ -328,28 +361,58 @@ export function createCheckoutRouter({ Product, Order }) {
     try {
       const { localOrderId, checkoutToken, paymentStatus } = req.body || {};
       if (
-        !mongoose.isValidObjectId(localOrderId) ||
+        (typeof localOrderId !== 'string' || localOrderId.length > 100) ||
         !['failed', 'cancelled'].includes(paymentStatus)
       ) {
         return res.status(400).json({ message: 'Invalid checkout status update.' });
       }
 
-      const order = await Order.findById(localOrderId);
+      const order = await db.order.findUnique({ where: { id: localOrderId } });
       if (!order || !ownsCheckout(order, checkoutToken)) {
         return res.status(404).json({ message: 'The checkout order could not be verified.' });
       }
-      if (order.paymentStatus === 'pending') {
-        await Order.updateOne(
-          { _id: order._id, paymentStatus: 'pending' },
-          { $set: { paymentStatus } }
-        );
-      }
+      await db.$transaction(async tx => {
+        const changed = await tx.order.updateMany({ where: { id: order.id, paymentStatus: 'pending' }, data: { paymentStatus } });
+        if (changed.count) await appendOrderEvent(tx, order.id, 'payment_' + paymentStatus);
+      });
       return res.json({ ok: true });
     } catch (error) {
-      console.error('Could not update checkout payment status:', error.message);
+      logCheckoutError('checkout_status_failed', error);
       return res.status(500).json({ message: 'Could not update the payment status.' });
     }
   });
 
   return router;
+}
+
+async function confirmCapturedOrder(order, paymentId) {
+  return db.$transaction(async tx => {
+    const latest = await lockOrder(tx, order.id);
+    if (!latest) return null;
+    if (latest.paymentStatus === 'paid') return latest.paymentId === paymentId ? latest : null;
+    const allocated = await allocateOrderStock(tx, latest, 'system', `Captured payment for ${order.id}`);
+    const stockReview = !allocated;
+    await appendOrderEvent(tx, order.id, 'confirmed');
+    if (latest.customer?.email) await tx.mailJob.create({ data: { orderId: order.id, purpose: 'order_confirmation' } });
+    return tx.order.update({ where: { id: order.id }, data: { status: 'paid', paymentStatus: 'paid', paymentId, stockReview } });
+  });
+}
+
+export async function razorpayWebhook(req, res) {
+  const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  if (!secret) return res.sendStatus(503);
+  const signature = req.get('X-Razorpay-Signature');
+  if (!/^[a-f0-9]{64}$/i.test(signature || '') || !Buffer.isBuffer(req.body)) return res.sendStatus(400);
+  const expected = crypto.createHmac('sha256', secret).update(req.body).digest();
+  if (!crypto.timingSafeEqual(expected, Buffer.from(signature, 'hex'))) return res.sendStatus(401);
+  let event;
+  try { event = JSON.parse(req.body); } catch { return res.sendStatus(400); }
+  if (event.event !== 'payment.captured') return res.sendStatus(204);
+  const payment = event.payload?.payment?.entity;
+  if (!validPaymentId(payment?.id) || typeof payment.order_id !== 'string' || payment.status !== 'captured') return res.sendStatus(400);
+  const order = await db.order.findUnique({ where: { razorpayOrderId: payment.order_id } });
+  if (!order) return res.sendStatus(404);
+  if (payment.currency !== order.currency || payment.amount !== Math.round(Number(order.amount) * 100)) return res.sendStatus(409);
+  if (!await confirmCapturedOrder(order, payment.id)) return res.sendStatus(409);
+  return res.sendStatus(204);
 }

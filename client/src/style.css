@@ -1,3 +1,6 @@
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme) prefix(tw);
+@import "tailwindcss/utilities.css" layer(utilities) prefix(tw);
 :root {
   font-family: 'DM Sans', sans-serif;
   color: #171916;
@@ -1040,4 +1043,31 @@ body { background: #fff; }
   .admin-product-actions { max-width: 135px; }
   .admin-stock-adjustment { grid-template-columns: 1fr; }
   .admin-pagination { gap: 10px; }
+}
+
+/* System management shares the storefront typography and control styles. */
+.account-shell, .system-shell { padding-bottom: 4rem; }
+.account-shell .admin-login { width: 100%; margin: 1rem 0; max-width: 40rem; }
+.account-grid { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+.account-grid .admin-login { max-width: none; }
+.account-shell h2 svg, .admin-tabs svg { display: inline-block; vertical-align: middle; }
+.admin-tabs a { display: inline-flex; align-items: center; gap: .45rem; padding: .65rem .9rem; color: inherit; text-decoration: none; }
+.admin-tabs a.active { background: #171916; color: white; }
+.admin-tabs a:hover, .admin-tabs button:hover { text-decoration: underline; }
+.account-shell .admin-tabs :is(a, button), .system-shell .admin-tabs :is(a, button) { font: 600 13px/1.4 'DM Sans', sans-serif; }
+.account-shell .admin-row > div:not(.admin-product-actions), .system-shell .admin-row > div:not(.admin-product-actions) { display: grid; gap: .25rem; }
+.account-shell .admin-row strong, .system-shell .admin-row strong { font-size: 13px; }
+.account-shell .admin-row small, .system-shell .admin-row small { font-size: 11px; }
+.admin-pagination a { padding: .55rem .75rem; }
+.system-toolbar .admin-products-toolbar { flex: 1 1 32rem; }
+.system-editor { margin: 1rem 0; }
+.system-editor fieldset { display: grid; gap: .55rem; margin: .75rem 0; }
+.system-checks { display: flex; flex-wrap: wrap; gap: .6rem 1.2rem; }
+.system-checks label { display: inline-flex; align-items: center; gap: .5rem; }
+.system-checks input[type="checkbox"] { width: auto; }
+.system-shell .admin-row { overflow-wrap: anywhere; }
+.system-shell .admin-row .admin-product-actions { flex-wrap: wrap; }
+:focus-visible { outline: 2px solid #59684b; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
