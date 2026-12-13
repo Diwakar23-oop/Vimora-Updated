@@ -1,5 +1,5 @@
 {
-  "name": "Vimora-server",
+  "name": "vimora-backend",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -8,8 +8,8 @@
     "start": "node src/index.js",
     "seed": "node src/seed.js",
     "seed:demo": "node src/seed.js --demo",
-    "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate deploy",
+    "db:generate": "prisma generate --schema prisma/schema.prisma",
+    "db:migrate": "prisma migrate deploy --schema prisma/schema.prisma",
     "db:media-migrate": "node scripts/migrate-media-to-blob.js",
     "db:import": "node scripts/import-mongo.js",
     "lint": "eslint src scripts test",

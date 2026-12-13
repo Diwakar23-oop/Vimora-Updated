@@ -1,10 +1,11 @@
-import 'dotenv/config';
+import './env.js';
 import pino from 'pino';
 import { z } from 'zod';
 
 const schema = z.object({
   DATABASE_URL: z.string().regex(/^postgres(?:ql)?:\/\//),
   SESSION_SECRET: z.string().min(32),
+  CRON_SECRET: z.string().min(32).optional(),
   APP_URL: z.string().url().default('http://localhost:5000'),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
@@ -19,6 +20,7 @@ export function configuration(env = process.env) {
   const options = result.data;
   const url = new URL(options.APP_URL);
   const production = options.NODE_ENV === 'production';
+  if (production && !options.CRON_SECRET) throw new Error('CRON_SECRET is required in production.');
   if (!['http:', 'https:'].includes(url.protocol) || (production && url.protocol !== 'https:') || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
     throw new Error('APP_URL must be the public origin. Production requires HTTPS.');
   }

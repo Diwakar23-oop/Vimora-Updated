@@ -279,7 +279,7 @@ export function createCheckoutRouter({ paymentClient = createRazorpayClient } = 
       const notConfigured = error.code === 'RAZORPAY_CONFIG';
       return res.status(notConfigured ? 503 : razorpayRequestFailed ? 502 : 500).json({
         message: notConfigured
-          ? 'Razorpay credentials are missing, contain sample values, or do not match the configured mode. Check server/.env.'
+          ? 'Razorpay credentials are missing, contain sample values, or do not match the configured mode. Check the server environment.'
           : 'Unable to create your payment order. Please try again.'
       });
     }

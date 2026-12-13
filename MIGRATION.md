@@ -1,6 +1,8 @@
 # Vimora migration
 
-The original application is preserved on `main`. Work is isolated on `migration/postgres-inertia`.
+# Vimora data migration
+
+This document records the MongoDB-to-PostgreSQL mapping and the safe cutover procedure. The current application uses PostgreSQL through Prisma.
 
 | Original surface | Migration |
 | --- | --- |

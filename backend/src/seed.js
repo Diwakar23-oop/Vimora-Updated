@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './env.js';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { db } from './db.js';

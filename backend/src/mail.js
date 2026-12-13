@@ -101,23 +101,43 @@ async function deliver(config, transport, job) {
   }
 }
 
-export function startMailWorker(config) {
-  if (!config.SMTP_URL) return async () => {};
+function createTransport(config) {
   const url = new URL(config.SMTP_URL);
   const secure = url.protocol === 'smtps:';
-  const transport = nodemailer.createTransport({
+  return nodemailer.createTransport({
     host: url.hostname, port: Number(url.port || (secure ? 465 : 587)), secure,
     requireTLS: config.production && !secure,
     ...(url.username ? { auth: { user: decodeURIComponent(url.username), pass: decodeURIComponent(url.password) } } : {}),
     connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000,
   });
+}
+
+async function processOne(config, transport) {
+  const job = await claimJob();
+  if (!job) return false;
+  await deliver(config, transport, job);
+  return true;
+}
+
+export async function processMailJobOnce(config) {
+  if (!config.SMTP_URL) return false;
+  const transport = createTransport(config);
+  try {
+    return await processOne(config, transport);
+  } finally {
+    transport.close();
+  }
+}
+
+export function startMailWorker(config) {
+  if (!config.SMTP_URL) return async () => {};
+  const transport = createTransport(config);
   let running;
   function tick() {
     if (running) return;
-    running = (async () => {
-      const job = await claimJob();
-      if (job) await deliver(config, transport, job);
-    })().catch(() => config.logger.error({ event: 'mail_worker_failed' })).finally(() => { running = null; });
+    running = processOne(config, transport)
+      .catch(() => config.logger.error({ event: 'mail_worker_failed' }))
+      .finally(() => { running = null; });
   }
   const timer = setInterval(tick, 1000).unref();
   tick();

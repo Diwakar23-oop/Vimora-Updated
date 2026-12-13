@@ -21,6 +21,7 @@ import { customerPages } from './customer.js';
 import { accountPages, systemPages } from './system.js';
 import { catalogue } from './catalogue.js';
 import { createCheckoutRouter, razorpayWebhook } from './checkout.js';
+import { registerScheduledTasks, pruneExpiredData } from './maintenance.js';
 
 export function createApp(config, template, integrations = {}) {
   const app = express();
@@ -49,8 +50,8 @@ export function createApp(config, template, integrations = {}) {
     }
     next();
   });
-  const dist = fileURLToPath(new URL('../../client/dist/', import.meta.url));
-  app.use('/assets', express.static(dist + 'assets', { immutable: true, maxAge: '1y', fallthrough: false }));
+  const dist = integrations.staticDirectory || fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
+  app.use('/assets', express.static(dist + '/assets', { immutable: true, maxAge: '1y', fallthrough: false }));
   app.use((req, res, next) => {
     const start = performance.now();
     const id = randomUUID();
@@ -71,6 +72,10 @@ export function createApp(config, template, integrations = {}) {
     } catch {
       res.status(503).json({ ok: false, database: 'unavailable' });
     }
+  });
+  registerScheduledTasks(app, config, {
+    processMail: integrations.processMail,
+    pruneExpired: integrations.pruneExpired,
   });
   app.post('/api/webhooks/razorpay', express.raw({ type: 'application/json', limit: '256kb' }), razorpayWebhook);
 
@@ -149,23 +154,11 @@ export function createApp(config, template, integrations = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const config = configuration();
-    const templateUrl = new URL('../../client/dist/index.html', import.meta.url);
+    const templateUrl = new URL('../../frontend/dist/index.html', import.meta.url);
     const loadTemplate = () => readFile(templateUrl, 'utf8');
     const template = config.production ? await loadTemplate() : loadTemplate;
     await db.$connect();
-    const prune = async () => {
-      const now = new Date();
-      try {
-        await Promise.all([
-          db.session.deleteMany({ where: { expiresAt: { lte: now } } }),
-          db.accountToken.deleteMany({ where: { expiresAt: { lte: now } } }),
-          db.rateLimitBucket.deleteMany({ where: { expiresAt: { lte: now } } }),
-          db.mailJob.deleteMany({ where: { state: { in: ['delivered', 'failed', 'skipped'] }, updatedAt: { lt: new Date(now.getTime() - 30 * 86400000) } } }),
-        ]);
-      } catch {
-        config.logger.error({ event: 'expired_credentials_cleanup_failed' });
-      }
-    };
+    const prune = () => pruneExpiredData().catch(() => config.logger.error({ event: 'expired_credentials_cleanup_failed' }));
     const stopMail = startMailWorker(config);
     const cleanup = setInterval(prune, 60 * 60 * 1000).unref();
     void prune();

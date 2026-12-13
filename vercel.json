@@ -1,0 +1,36 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "builds": [
+    {
+      "src": "package.json",
+      "use": "@vercel/static-build",
+      "config": {
+        "buildCommand": "npm run db:generate && npm run build",
+        "distDir": "frontend/dist"
+      }
+    },
+    {
+      "src": "backend/api/index.js",
+      "use": "@vercel/node",
+      "config": {
+        "includeFiles": "frontend/dist/**"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "/backend/api/index.js"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/internal/mail-worker",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/internal/maintenance",
+      "schedule": "0 * * * *"
+    }
+  ]
+}
