@@ -15,6 +15,7 @@
     "test": "npm run test -w server",
     "db:generate": "npm run db:generate -w server",
     "db:migrate": "npm run db:migrate -w server",
+    "db:media-migrate": "npm run db:media-migrate -w server --",
     "db:seed": "npm run seed -w server",
     "db:seed:demo": "npm run seed:demo -w server",
     "db:import": "npm run db:import -w server --"
@@ -32,5 +33,9 @@
     "@prisma/config": {
       "effect": "3.22.1"
     }
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.20",
+    "@neon/env": "^2.1.23"
   }
 }

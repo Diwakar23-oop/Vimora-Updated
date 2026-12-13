@@ -405,6 +405,8 @@ a { color: inherit; }
 .admin-discount-preview { margin: 0; color: #416246; font-size: 11px; font-weight: 700; }
 .admin-image-previews { display: flex; flex-wrap: wrap; gap: 8px; }
 .admin-image-previews img { width: 76px; height: 86px; object-fit: cover; background: #e8e9e5; }
+.admin-image-preview { position: relative; }
+.admin-image-preview .adm-icon-btn { position: absolute; top: 4px; right: 4px; background: #fff; }
 .admin-product-entry { border-top: 1px solid var(--line); }
 .admin-product-entry .admin-row { border-top: 0; }
 .admin-product-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px 12px; }

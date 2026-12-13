@@ -32,6 +32,24 @@ npm run db:import
 npm run db:import -- --verify
 ```
 
+## Product image storage
+
+Product image uploads use the official `@vercel/blob` SDK from the Express server. Create a **public** Vercel Blob store and set `BLOB_READ_WRITE_TOKEN` in `server/.env` for local use and in the server's deployment environment. Keep the token server-side; never add a `VITE_` prefix or expose it to client code. `DATABASE_URL` remains the existing Neon PostgreSQL connection. Product image URLs continue to use the existing `Product.images` array; no database migration is needed. Admins can upload multiple images, replace or remove them, and unreferenced application uploads are deleted only after checking product, banner, and collection references.
+
+The existing `/media/:id` route remains available while older images are migrated. Preview legacy database-backed images with:
+
+```bash
+npm run db:media-migrate -- --dry-run
+```
+
+After setting up Blob credentials and reviewing the dry-run counts, copy and verify the referenced legacy images, then switch their database URLs:
+
+```bash
+npm run db:media-migrate -- --apply
+```
+
+The migration uploads each referenced image and verifies the copied bytes before updating Neon references in a transaction. It retains the original `AdminImage` rows and files; review the storefront and admin previews before separately cleaning up any legacy copies. Unreferenced image files in the repository are not assigned to products automatically.
+
 ## Testing
 
 ```bash

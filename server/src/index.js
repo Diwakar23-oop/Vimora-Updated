@@ -16,7 +16,7 @@ import { storefront } from './storefront.js';
 import { admin, invalidateDashboard } from './admin.js';
 import { owner, submitEnquiry } from './owner.js';
 import { recordStoreView } from './admin-insights.js';
-import { imageTypes, maxImageSize, permitMedia, serveMedia, uploadMedia } from './admin-media.js';
+import { createMediaHandlers, imageTypes, maxImageSize, permitMedia, permitMediaDelete, serveMedia } from './admin-media.js';
 import { customerPages } from './customer.js';
 import { accountPages, systemPages } from './system.js';
 import { catalogue } from './catalogue.js';
@@ -98,6 +98,7 @@ export function createApp(config, template, integrations = {}) {
   const limiter = (scope, limit) => persistentRateLimit(scope, {
     windowMs: 60000, limit, message: { message: 'Too many requests. Try again in a minute.' },
   });
+  const media = createMediaHandlers(integrations.blobStorage);
   app.get('/api/products', async (req, res) => {
     const ids = typeof req.query.ids === 'string' ? req.query.ids.split(',').filter(id => /^[a-z0-9-]{1,100}$/i.test(id)).slice(0, 100) : undefined;
     res.json((await catalogue({ ids, limit: ids ? 100 : 24 })).products);
@@ -114,7 +115,8 @@ export function createApp(config, template, integrations = {}) {
   app.post('/api/admin/login', (req, res) => res.redirect(307, '/account/admin/login'));
   app.use('/api/checkout', limiter('checkout', 30), createCheckoutRouter(integrations));
   app.get('/media/:id', serveMedia);
-  app.post('/api/admin/media', permitMedia, limiter('media-upload', 10), express.raw({ type: imageTypes, limit: maxImageSize }), uploadMedia);
+  app.post('/api/admin/media', permitMedia, limiter('media-upload', 10), express.raw({ type: imageTypes, limit: maxImageSize }), media.uploadMedia);
+  app.delete('/api/admin/media', permitMediaDelete, limiter('media-delete', 20), media.deleteMedia);
   app.post('/api/store/view', limiter('store-view', 90), recordStoreView);
   app.post('/api/enquiries', limiter('enquiry', 5), submitEnquiry);
   app.use('/api/admin/owner', owner);

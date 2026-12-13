@@ -14,6 +14,16 @@ const TrafficPanel = lazy(() => import('./TrafficPanel'));
 
 const money = amount => `₹${Number(amount || 0).toLocaleString('en-IN')}`;
 
+function isUploadedBlobUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname.endsWith('.public.blob.vercel-storage.com') &&
+      /^\/admin-images\/[a-z0-9-]+\.(?:png|jpe?g|webp)$/i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
 function parseCsvRows(text) {
   const rows = [];
   let row = [];
@@ -176,6 +186,8 @@ export default function AdminPage() {
         images: draft.images.split(/\r?\n/).map(image => image.trim()).filter(Boolean),
         sizes: draft.sizes.split(',').map(size => size.trim().toUpperCase()).filter(Boolean)
       };
+      const previousImages = products.find(product => product._id === editingId)?.images || [];
+      const removedImages = previousImages.filter(image => isUploadedBlobUrl(image) && !payload.images.includes(image));
       const data = await api(editingId ? `/api/admin/products/${editingId}` : '/api/admin/products', {
         method: editingId ? 'PATCH' : 'POST',
         body: JSON.stringify(payload)
@@ -184,10 +196,28 @@ export default function AdminPage() {
       setDraft(null);
       setEditingId('');
       if (!data?._id) throw new Error('Product save returned an invalid response.');
+      const deletionFailures = await removeUnreferencedImages(removedImages);
+      if (deletionFailures) setMessage(`Product saved. ${deletionFailures} removed image${deletionFailures === 1 ? '' : 's'} could not be deleted.`);
       visitProducts({ page: 1 }, true);
     } catch (error) {
       setMessage(error.message || 'Could not save product.');
     }
+  }
+
+  async function removeUnreferencedImages(images: string[]) {
+    let failures = 0;
+    for (const url of images) {
+      try {
+        await api('/api/admin/media', { method: 'DELETE', body: JSON.stringify({ url }) });
+      } catch {
+        failures++;
+      }
+    }
+    return failures;
+  }
+
+  function removeDraftImage(image: string) {
+    setDraft(current => ({ ...current, images: current.images.split(/\r?\n/).filter(value => value.trim() !== image).join('\n') }));
   }
 
   async function removeProduct(product) {
@@ -195,6 +225,8 @@ export default function AdminPage() {
     try {
       await api(`/api/admin/products/${product._id}`, { method: 'DELETE' });
       setMessage('Product deleted.');
+      const deletionFailures = await removeUnreferencedImages((product.images || []).filter(isUploadedBlobUrl));
+      if (deletionFailures) setMessage(`Product deleted. ${deletionFailures} image${deletionFailures === 1 ? '' : 's'} could not be deleted because they are still in use.`);
       visitProducts({ page: products.length === 1 ? Math.max(1, page - 1) : page }, true);
     } catch (error) {
       setMessage(error.message || 'Could not delete product.');
@@ -398,14 +430,17 @@ export default function AdminPage() {
           <div className="admin-product-fields">
             {[['name', 'Product name'], ['slug', 'Product URL slug'], ['sku', 'SKU'], ['category', 'Category'], ['subcategory', 'Subcategory'], ['price', 'Selling price (INR)'], ['originalPrice', 'Original price / MRP (INR)'], ['stock', 'Total stock']].map(([key, label]) => <label key={key}>{label}<input required={['name', 'slug', 'category', 'price'].includes(key)} type={['price', 'originalPrice', 'stock'].includes(key) ? 'number' : 'text'} min={['price', 'originalPrice'].includes(key) ? '0.01' : key === 'stock' ? '0' : undefined} step={['price', 'originalPrice'].includes(key) ? '0.01' : key === 'stock' ? '1' : undefined} value={draft[key]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} /></label>)}
             <label>Description<textarea value={draft.description} onChange={event => setDraft(current => ({ ...current, description: event.target.value }))} rows={3} /></label>
-            <label>Image URLs (one per line)<textarea value={draft.images} onChange={event => setDraft(current => ({ ...current, images: event.target.value }))} rows={3} placeholder="https://..." /></label>
-            <AdminImageUpload onUploaded={url => setDraft(current => ({ ...current, images: [current.images, url].filter(Boolean).join('\n') }))} />
+            <label>Image URLs (one per line)<textarea value={draft.images} onChange={event => setDraft(current => ({ ...current, images: event.target.value }))} rows={3} placeholder="Upload images to add Blob URLs; existing URLs remain supported." /></label>
+            <AdminImageUpload multiple onUploaded={url => setDraft(current => ({ ...current, images: [current.images, url].filter(Boolean).join('\n') }))} />
             <label>Sizes (comma separated)<input value={draft.sizes} onChange={event => setDraft(current => ({ ...current, sizes: event.target.value }))} placeholder="XS,S,M,L,XL,XXL" /></label>
             <label>Status<select value={draft.status} onChange={event => setDraft(current => ({ ...current, status: event.target.value }))}><option value="active">Active</option><option value="draft">Draft</option></select></label>
             <label className="admin-check-field"><input type="checkbox" checked={draft.featured} onChange={event => setDraft(current => ({ ...current, featured: event.target.checked }))} /> Featured product</label>
           </div>
           {draft.price && draft.originalPrice && Number(draft.originalPrice) >= Number(draft.price) && <p className="admin-discount-preview">{Math.round((1 - Number(draft.price) / Number(draft.originalPrice)) * 100)}% discount · selling price {money(draft.price)}</p>}
-          {imagePreview.length > 0 && <div className="admin-image-previews">{imagePreview.map((image, index) => <img key={`${image}-${index}`} src={image} alt={`Product preview ${index + 1}`} onError={event => { event.currentTarget.hidden = true; }} />)}</div>}
+          {imagePreview.length > 0 && <div className="admin-image-previews">{imagePreview.map((image, index) => <div className="admin-image-preview" key={`${image}-${index}`}>
+            <img src={image} alt={`Product preview ${index + 1}`} onError={event => { event.currentTarget.hidden = true; }} />
+            <button type="button" className="adm-icon-btn" aria-label={`Remove product image ${index + 1}`} onClick={() => removeDraftImage(image)}><Trash2 size={13} /></button>
+          </div>)}</div>}
           <button className="adm-btn primary">{editingId ? 'Save changes' : 'Create product'} <Check size={15} /></button>
         </form></WorkspaceDialog>}
         {productView && <WorkspaceDialog title={productView.name} onClose={() => setProductView(null)}>

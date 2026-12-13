@@ -10,6 +10,7 @@
     "seed:demo": "node src/seed.js --demo",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
+    "db:media-migrate": "node scripts/migrate-media-to-blob.js",
     "db:import": "node scripts/import-mongo.js",
     "lint": "eslint src scripts test",
     "test": "node --test"
@@ -17,6 +18,7 @@
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "@vercel/blob": "2.4.0",
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",
     "dotenv": "^16.4.7",

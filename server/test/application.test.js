@@ -37,7 +37,13 @@ test('PostgreSQL-backed application and permission boundaries', { skip: !databas
     production: false, TRUST_PROXY_HOPS: 1, APP_URL: 'http://localhost:5000',
     SESSION_SECRET: 'session-secret-for-integration-fixture',
     logger: { error() {}, info() {} },
-  }, '<html><div id="app"></div></html>', { paymentClient }).listen(0, '127.0.0.1');
+  }, '<html><div id="app"></div></html>', {
+    paymentClient,
+    blobStorage: {
+      hasCredentials: () => true,
+      putBlob: async pathname => ({ pathname, url: 'https://store.public.blob.vercel-storage.com/admin-images/test.png' }),
+    },
+  }).listen(0, '127.0.0.1');
   t.after(async () => {
     await new Promise(resolve => server.close(resolve));
     await db.$disconnect();
@@ -83,9 +89,7 @@ test('PostgreSQL-backed application and permission boundaries', { skip: !databas
   assert.equal((await upload(adminCookie, Buffer.alloc(32))).status, 400);
   const uploaded = await upload(adminCookie, pixels);
   assert.equal(uploaded.status, 201);
-  const asset = await request((await uploaded.json()).url);
-  assert.equal(asset.headers.get('content-type'), 'image/png');
-  assert.deepEqual(Buffer.from(await asset.arrayBuffer()), pixels);
+  assert.equal((await uploaded.json()).url, 'https://store.public.blob.vercel-storage.com/admin-images/test.png');
   const event = { id: randomUUID(), visitor: randomUUID(), screen: 'product', productId: product.id };
   assert.equal((await request('/api/store/view', { body: event })).status, 204);
   assert.equal((await request('/api/store/view', { body: event })).status, 204);
