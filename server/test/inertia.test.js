@@ -50,6 +50,12 @@ test('Express returns the Inertia document, filters props and reports asset chan
   assert.equal(stale.status, 409);
   assert.equal(stale.headers.get('x-inertia-location'), '/test?x=1');
   assert.equal(regularReads, 2);
+
+  const namedErrors = await fetch(url, { headers: {
+    'X-Inertia': 'true', 'X-Inertia-Error-Bag': 'profile',
+    'X-Inertia-Partial-Component': 'Store', 'X-Inertia-Partial-Data': 'extra',
+  } });
+  assert.deepEqual((await namedErrors.json()).props.errors, { profile: { email: 'Check the address' } });
 });
 
 test('prefetch leaves flash data available to a navigation', async t => {

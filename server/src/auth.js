@@ -4,7 +4,10 @@ import { persistentRateLimit } from './rate-limit.js';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { db } from './db.js';
+import { flash } from './inertia.js';
 import { queueMail, tokenHash } from './mail.js';
+
+export { flash } from './inertia.js';
 
 export const permissions = [
   'dashboard.view', 'products.view', 'products.create', 'products.update', 'products.delete',
@@ -101,11 +104,6 @@ export function authLimit() {
 
 function sessionOperation(req, action) {
   return new Promise((resolve, reject) => req.session[action](error => error ? reject(error) : resolve()));
-}
-
-export function flash(req, path, message, errors = {}) {
-  req.session.flash = { message, errors };
-  return req.res.redirect(303, path);
 }
 
 const tokenSchema = z.string().regex(/^[a-f0-9]{64}$/);

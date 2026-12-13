@@ -5,6 +5,7 @@ import tailwind from '@tailwindcss/vite';
 export default defineConfig({
   plugins: [react(), tailwind()],
   build: {
+    manifest: 'manifest.json',
     rollupOptions: {
       output: {
         manualChunks(id) {

@@ -2,29 +2,35 @@
   "name": "vimora-store",
   "version": "1.0.0",
   "private": true,
-  "workspaces": [
-    "frontend",
-    "backend"
-  ],
+  "main": "server/api/index.js",
   "scripts": {
-    "dev": "npm run build && concurrently -k \"npm run watch --workspace frontend\" \"node --watch backend/src/index.js\"",
-    "build": "npm run build --workspace frontend",
-    "start": "node backend/src/index.js",
-    "lint": "eslint backend/src backend/scripts backend/test && npm run typecheck --workspace frontend",
-    "typecheck": "npm run typecheck --workspace frontend",
-    "test": "node --test backend/test",
-    "db:generate": "npm run db:generate --workspace backend",
-    "db:migrate": "npm run db:migrate --workspace backend",
-    "db:media-migrate": "npm run db:media-migrate --workspace backend --",
-    "db:seed": "npm run seed --workspace backend",
-    "db:seed:demo": "npm run seed:demo --workspace backend",
-    "db:import": "npm run db:import --workspace backend --"
+    "dev": "node server/src/start.js --dev",
+    "build": "npm run db:generate && vite build client",
+    "start": "node server/src/start.js",
+    "lint": "eslint server && npm run typecheck",
+    "typecheck": "tsc --project client/tsconfig.json --noEmit",
+    "test": "node --test server/test/*.test.js",
+    "db:generate": "prisma generate --config server/prisma.config.js",
+    "db:migrate": "prisma migrate deploy --config server/prisma.config.js",
+    "db:media-migrate": "node server/scripts/migrate-media-to-blob.js",
+    "db:seed": "node server/src/seed.js",
+    "db:seed:demo": "node server/src/seed.js --demo",
+    "db:import": "node server/scripts/import-mongo.js",
+    "build:vercel": "npm run build && node server/scripts/stage-vercel-assets.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
-    "concurrently": "^9.1.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^5.2.0",
     "eslint": "^9.39.5",
-    "globals": "^17.15.0"
+    "globals": "^17.15.0",
+    "mongodb": "^7.9.0",
+    "prisma": "^7.10.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^7.3.8"
   },
   "engines": {
     "node": "^22.12.0 || ^24.0.0 || ^26.0.0"
@@ -35,7 +41,31 @@
     }
   },
   "dependencies": {
+    "@inertiajs/react": "^2.3.29",
     "@neon/config": "^1.14.20",
-    "@neon/env": "^2.1.23"
-  }
+    "@neon/env": "^2.1.23",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "@vercel/blob": "2.4.0",
+    "@vercel/functions": "^4.0.0",
+    "bcryptjs": "^3.0.3",
+    "compression": "^1.8.2",
+    "dotenv": "^16.4.7",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "express-session": "^1.19.0",
+    "helmet": "^9.0.0",
+    "lucide-react": "^0.468.0",
+    "motion": "^15.0.2",
+    "nodemailer": "^10.6.6",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "razorpay": "^2.9.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "recharts": "^2.15.4",
+    "write-excel-file": "4.1.1",
+    "zod": "^4.6.7"
+  },
+  "type": "module"
 }

@@ -1,26 +1,23 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "builds": [
-    {
-      "src": "package.json",
-      "use": "@vercel/static-build",
-      "config": {
-        "buildCommand": "npm run db:generate && npm run build",
-        "distDir": "frontend/dist"
-      }
-    },
-    {
-      "src": "backend/api/index.js",
-      "use": "@vercel/node",
-      "config": {
-        "includeFiles": "frontend/dist/**"
-      }
+  "framework": "express",
+  "buildCommand": "npm run build:vercel",
+  "functions": {
+    "server/api/index.js": {
+      "includeFiles": "client/dist/*.{html,json}",
+      "excludeFiles": "{.env*,client/dist/assets/**,public/assets/**}",
+      "maxDuration": 60
     }
-  ],
-  "routes": [
+  },
+  "headers": [
     {
-      "src": "/(.*)",
-      "dest": "/backend/api/index.js"
+      "source": "/assets/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
     }
   ],
   "crons": [

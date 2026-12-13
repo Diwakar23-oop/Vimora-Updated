@@ -15,7 +15,13 @@ const schema = z.object({
 });
 
 export function configuration(env = process.env) {
-  const result = schema.safeParse(env);
+  const vercel = env.VERCEL === '1';
+  const result = schema.safeParse({
+    ...env,
+    CRON_SECRET: env.CRON_SECRET || undefined,
+    TRUST_PROXY_HOPS: env.TRUST_PROXY_HOPS ?? (vercel ? 1 : 0),
+    NODE_ENV: vercel ? 'production' : env.NODE_ENV,
+  });
   if (!result.success) throw new Error('Invalid configuration keys: ' + result.error.issues.map(issue => issue.path.join('.')).join(', '));
   const options = result.data;
   const url = new URL(options.APP_URL);

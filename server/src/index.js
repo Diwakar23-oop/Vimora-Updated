@@ -1,13 +1,9 @@
-import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
 import helmet from 'helmet';
 import compression from 'compression';
 import { persistentRateLimit } from './rate-limit.js';
 import { z, ZodError } from 'zod';
-import { configuration } from './config.js';
-import { startMailWorker } from './mail.js';
 import { db } from './db.js';
 import { accountActions, audit, identify, sessionLayer } from './auth.js';
 import { inertia } from './inertia.js';
@@ -21,24 +17,32 @@ import { customerPages } from './customer.js';
 import { accountPages, systemPages } from './system.js';
 import { catalogue } from './catalogue.js';
 import { createCheckoutRouter, razorpayWebhook } from './checkout.js';
-import { registerScheduledTasks, pruneExpiredData } from './maintenance.js';
+import { registerScheduledTasks } from './maintenance.js';
 
 export function createApp(config, template, integrations = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
+  const vite = integrations.vite;
+  const viteNonce = (_req, res) => "'nonce-" + res.locals.viteNonce + "'";
+  if (vite) {
+    app.use((_req, res, next) => {
+      res.locals.viteNonce = randomUUID();
+      next();
+    });
+  }
   app.use(helmet({
     crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     crossOriginEmbedderPolicy: false,
     referrerPolicy: { policy: 'same-origin' },
     contentSecurityPolicy: {
       directives: {
-        scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
+        scriptSrc: ["'self'", 'https://checkout.razorpay.com', ...(vite ? [viteNonce] : [])],
         frameSrc: ['https://api.razorpay.com', 'https://checkout.razorpay.com'],
         imgSrc: ["'self'", 'data:', 'https:'],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-        connectSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
+        connectSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com', ...(vite ? ['ws:', 'wss:'] : [])],
         upgradeInsecureRequests: config.production ? [] : null,
       },
     },
@@ -50,8 +54,11 @@ export function createApp(config, template, integrations = {}) {
     }
     next();
   });
-  const dist = integrations.staticDirectory || fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
-  app.use('/assets', express.static(dist + '/assets', { immutable: true, maxAge: '1y', fallthrough: false }));
+  if (vite) {
+    app.use(vite.middlewares);
+  } else if (integrations.staticAssets) {
+    app.use('/assets', express.static(integrations.staticAssets, { immutable: true, maxAge: '1y', fallthrough: false }));
+  }
   app.use((req, res, next) => {
     const start = performance.now();
     const id = randomUUID();
@@ -78,6 +85,12 @@ export function createApp(config, template, integrations = {}) {
     pruneExpired: integrations.pruneExpired,
   });
   app.post('/api/webhooks/razorpay', express.raw({ type: 'application/json', limit: '256kb' }), razorpayWebhook);
+  registerDiscovery(app, config.APP_URL);
+  app.get('/media/:id', serveMedia);
+  app.get('/api/products', async (req, res) => {
+    const ids = typeof req.query.ids === 'string' ? req.query.ids.split(',').filter(id => /^[a-z0-9-]{1,100}$/i.test(id)).slice(0, 100) : undefined;
+    res.set('Cache-Control', 'no-store').json((await catalogue({ ids, limit: ids ? 100 : 24 })).products);
+  });
 
   app.use((req, res, next) => {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
@@ -90,24 +103,19 @@ export function createApp(config, template, integrations = {}) {
   });
   app.use(express.json({ limit: '1mb' }));
   app.use(sessionLayer(config));
-  registerDiscovery(app, config.APP_URL);
   app.use((req, res, next) => {
     if (/^\/(admin|system|account|bag|checkout|wishlist)(?:\/|$)/i.test(req.path)) {
       res.set('X-Robots-Tag', 'noindex, follow');
     }
     next();
   });
-  app.use(inertia(template, config.APP_URL));
+  app.use(inertia(template, config.APP_URL, integrations.assetVersion));
   app.use(identify);
 
   const limiter = (scope, limit) => persistentRateLimit(scope, {
     windowMs: 60000, limit, message: { message: 'Too many requests. Try again in a minute.' },
   });
   const media = createMediaHandlers(integrations.blobStorage);
-  app.get('/api/products', async (req, res) => {
-    const ids = typeof req.query.ids === 'string' ? req.query.ids.split(',').filter(id => /^[a-z0-9-]{1,100}$/i.test(id)).slice(0, 100) : undefined;
-    res.json((await catalogue({ ids, limit: ids ? 100 : 24 })).products);
-  });
   app.post('/api/newsletter', limiter('newsletter', 8), async (req, res) => {
     const { email } = z.object({
       email: z.string().trim().toLowerCase().max(254).email(), consent: z.literal(true),
@@ -119,7 +127,6 @@ export function createApp(config, template, integrations = {}) {
   app.use('/account', actions);
   app.post('/api/admin/login', (req, res) => res.redirect(307, '/account/admin/login'));
   app.use('/api/checkout', limiter('checkout', 30), createCheckoutRouter(integrations));
-  app.get('/media/:id', serveMedia);
   app.post('/api/admin/media', permitMedia, limiter('media-upload', 10), express.raw({ type: imageTypes, limit: maxImageSize }), media.uploadMedia);
   app.delete('/api/admin/media', permitMediaDelete, limiter('media-delete', 20), media.deleteMedia);
   app.post('/api/store/view', limiter('store-view', 90), recordStoreView);
@@ -150,33 +157,4 @@ export function createApp(config, template, integrations = {}) {
   });
   return app;
 }
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {
-    const config = configuration();
-    const templateUrl = new URL('../../frontend/dist/index.html', import.meta.url);
-    const loadTemplate = () => readFile(templateUrl, 'utf8');
-    const template = config.production ? await loadTemplate() : loadTemplate;
-    await db.$connect();
-    const prune = () => pruneExpiredData().catch(() => config.logger.error({ event: 'expired_credentials_cleanup_failed' }));
-    const stopMail = startMailWorker(config);
-    const cleanup = setInterval(prune, 60 * 60 * 1000).unref();
-    void prune();
-    const server = createApp(config, template).listen(config.PORT, () => config.logger.info({ event: 'listening', port: config.PORT }));
-    async function shutdown() {
-      const timeout = setTimeout(() => process.exit(1), 10000).unref();
-      clearInterval(cleanup);
-      server.close(async () => {
-        await stopMail();
-        await db.$disconnect();
-        clearTimeout(timeout);
-      });
-    }
-    process.once('SIGTERM', shutdown);
-    process.once('SIGINT', shutdown);
-  } catch (error) {
-    console.error('Vimora startup failed:', error.code || error.name);
-    await db.$disconnect();
-    process.exitCode = 1;
-  }
-}
+

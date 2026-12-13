@@ -8,31 +8,35 @@ const names = value => new Set((value || '').split(',').map(item => item.trim())
 
 export const deferred = (resolve, group = 'default') => ({ resolve, group });
 
-export function inertia(template, origin) {
-  let cachedTemplate = null;
-  let version;
+export function flash(req, path, message, errors = {}) {
+  req.session.flash = { message, errors };
+  return req.res.redirect(303, path);
+}
+
+export function inertia(template, origin, assetVersion) {
+  const version = assetVersion || (typeof template === 'string'
+    ? createHash('sha256').update(template).digest('hex')
+    : undefined);
   return (req, res, next) => {
     const visit = req.get('X-Inertia') === 'true';
     res.vary('X-Inertia');
     res.set('Cache-Control', 'private, no-store');
     req.inertia = async (component, data = {}, status = 200) => {
-      const html = typeof template === 'function' ? await template() : template;
-      if (html !== cachedTemplate) {
-        cachedTemplate = html;
-        version = createHash('sha256').update(html).digest('hex');
-      }
       const requestedVersion = req.get('X-Inertia-Version');
-      if (visit && req.method === 'GET' && requestedVersion && requestedVersion !== version) {
+      if (version && visit && req.method === 'GET' && requestedVersion && requestedVersion !== version) {
         return res.set('X-Inertia-Location', req.originalUrl).status(409).end();
       }
       const partial = visit && req.get('X-Inertia-Partial-Component') === component && status < 400;
       const only = names(req.get('X-Inertia-Partial-Data'));
       const except = names(req.get('X-Inertia-Partial-Except'));
-      const prefetch = req.get('Purpose') === 'prefetch';
+      const prefetch = [req.get('Purpose'), req.get('Sec-Purpose')]
+        .some(value => value?.split(';')[0].trim() === 'prefetch');
       const flash = prefetch ? undefined : req.session?.flash;
       if (flash) delete req.session.flash;
+      const errorBag = req.get('X-Inertia-Error-Bag');
+      const errors = flash?.errors || {};
       const props = {
-        errors: flash?.errors || {},
+        errors: errorBag && Object.keys(errors).length ? { [errorBag]: errors } : errors,
         flash: flash?.message || null,
         auth: req.user || null,
       };
@@ -40,8 +44,8 @@ export function inertia(template, origin) {
       await Promise.all(Object.entries(data).map(async ([key, value]) => {
         if (partial && (except.has(key) || (only.size && !only.has(key)))) return;
         if (value?.resolve && value?.group) {
-          if (!partial || !only.has(key)) {
-            if (!partial) (deferredProps[value.group] ||= []).push(key);
+          if (!partial) {
+            (deferredProps[value.group] ||= []).push(key);
             return;
           }
           props[key] = await value.resolve();
@@ -61,6 +65,7 @@ export function inertia(template, origin) {
         ...(Object.keys(deferredProps).length ? { deferredProps } : {}),
       };
       if (visit) return res.status(status).set('X-Inertia', 'true').json(page);
+      const html = typeof template === 'function' ? await template(req, res) : template;
       const document = props.seo ? html.replace(/<!--seo:start-->[\s\S]*?<!--seo:end-->/, () => seoHead(props.seo)) : html;
       return res.status(status).type('html').send(document.replace(
         '<div id="app"></div>', () => `<div id="app" data-page='${encode(page)}'></div>`,

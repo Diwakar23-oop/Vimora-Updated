@@ -1,15 +1,23 @@
 import './env.js';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { attachDatabasePool } from '@vercel/functions';
+import pg from 'pg';
 
 const connectionString = process.env.DATABASE_URL;
 const schema = connectionString ? new URL(connectionString).searchParams.get('schema') : null;
-const adapter = new PrismaPg({
+const onVercel = process.env.VERCEL === '1';
+const pool = new pg.Pool({
   connectionString,
   connectionTimeoutMillis: 5000,
+  idleTimeoutMillis: onVercel ? 5000 : 10000,
+  max: onVercel ? 5 : 10,
   // Prisma qualifies model queries and PostgreSQL resolves raw SQL through search_path.
   ...(schema ? { options: `-c search_path="${schema.replace(/["\\]/g, '\\$&').replace(/\s/g, '\\$&')}"` } : {}),
-}, schema ? { schema } : undefined);
+});
+if (onVercel) attachDatabasePool(pool);
+
+const adapter = new PrismaPg(pool, { ...(schema ? { schema } : {}), disposeExternalPool: true });
 export const db = new PrismaClient({ adapter });
 export const productWhere = { deletedAt: null };
 export const publicProductWhere = { active: true, ...productWhere };
