@@ -96,7 +96,14 @@ function StoreImage({ src, fallback, ...props }: React.ComponentPropsWithoutRef<
 }
 
 function normalizeProduct(product: Product) {
-  const images = Array.isArray(product.images) ? product.images.filter(Boolean) : [];
+  const brandedImages = [
+    '/images/vimora-tshirt-front.svg',
+    '/images/vimora-tshirt-back.svg',
+    '/images/vimora-tshirt-detail.svg',
+  ];
+  const sourceImages = Array.isArray(product.images) ? product.images.filter(Boolean) : [];
+  const hasUnsplash = sourceImages.some(src => typeof src === 'string' && src.includes('images.unsplash.com'));
+  const images = sourceImages.length && !hasUnsplash ? sourceImages : brandedImages;
   return {
     ...product,
     id: String(product._id || product.id || product.slug),
@@ -865,8 +872,8 @@ function CheckoutPage({ cart, subtotal, addresses, account, onSuccess }) {
         {couponMessage && <p role="status">{couponMessage}</p>}
       </div>
       {error && <p className="checkout-error" role="alert">{error}</p>}
-      <button className="button button-dark full-button" disabled={busy || couponPending}>{busy ? 'PLEASE WAIT…' : 'PAY SECURELY WITH RAZORPAY'} <ArrowRight size={16} /></button>
-      <p className="fine-print">Your payment is processed securely by Razorpay. Never share your OTP or UPI PIN.</p>
+      <button className="button button-dark full-button" disabled={busy || couponPending}>{busy ? 'PROCESSING…' : 'PAY NOW'} <ArrowRight size={16} /></button>
+      <p className="fine-print">Payments are protected and encrypted. Never share your OTP or UPI PIN.</p>
     </form><aside className="order-summary"><h2>ORDER SUMMARY</h2>{(confirmedItems || cart).map(item => <div key={`${item.productId || item.id}-${item.size}`}><span>{item.name} · {item.size} × {item.qty}</span><strong>{money(item.price * item.qty)}</strong></div>)}{(confirmedDiscount ?? coupon?.discountPaise ?? 0) > 0 && <div><span>Coupon discount</span><strong>−{money((confirmedDiscount ?? coupon.discountPaise) / 100)}</strong></div>}<div className="summary-total"><span>Total</span><strong>{money(confirmedAmount ?? (coupon ? coupon.totalPaise / 100 : subtotal))}</strong></div></aside></div>
   </main>;
 }

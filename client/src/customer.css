@@ -278,6 +278,94 @@
 
 .customer-store .product-meta { flex-wrap: nowrap; }
 .customer-store .product-meta > .customer-card-meta { display: grid; flex: 1 1 auto; }
+
+/* Premium catalogue sizing and comfortable, fast-loading galleries */
+.customer-store .shop-grid {
+  max-width: 1180px;
+  margin-inline: auto;
+}
+.customer-store .product-card {
+  min-width: 0;
+}
+.customer-store .product-image {
+  aspect-ratio: 4 / 5;
+  background: #edf0ec;
+}
+.customer-store .product-detail-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
+  max-width: 1120px;
+  margin-inline: auto;
+  align-items: start;
+}
+.customer-store .product-gallery {
+  max-width: 620px;
+  justify-self: end;
+  width: 100%;
+}
+.customer-store .gallery-main {
+  max-height: 690px;
+  aspect-ratio: 4 / 5;
+}
+.customer-store .gallery-thumbs {
+  display: grid;
+  grid-template-columns: repeat(4, 64px);
+  gap: 8px;
+}
+.customer-store .gallery-thumbs button {
+  width: 64px;
+  height: 64px;
+  border-radius: .45rem;
+}
+.customer-store .product-detail-info {
+  border-radius: .75rem;
+  box-shadow: 0 14px 38px rgba(31, 38, 32, .07);
+}
+.customer-store .size-options button {
+  border-radius: .45rem;
+  min-width: 48px;
+  min-height: 48px;
+  font-weight: 700;
+}
+.customer-store .checkout-page {
+  max-width: 1120px;
+}
+.customer-store .checkout-page .bag-layout {
+  grid-template-columns: minmax(0, 1.25fr) minmax(280px, .75fr);
+  align-items: start;
+}
+.customer-store .checkout-form,
+.customer-store .order-summary {
+  box-shadow: 0 14px 38px rgba(31, 38, 32, .06);
+}
+.customer-store .full-button {
+  min-height: 52px;
+  border-radius: .55rem;
+  letter-spacing: 1.4px;
+}
+
+@media (max-width: 760px) {
+  .customer-store .shop-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .customer-store .product-detail-layout,
+  .customer-store .checkout-page .bag-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .customer-store .product-gallery {
+    max-width: 520px;
+    justify-self: center;
+  }
+  .customer-store .gallery-main {
+    max-height: none;
+  }
+  .customer-store .gallery-thumbs {
+    grid-template-columns: repeat(4, 56px);
+  }
+  .customer-store .gallery-thumbs button {
+    width: 56px;
+    height: 56px;
+  }
+}
 .customer-store .product-card { animation: none; }
 .customer-store .product-card:hover .product-image { box-shadow: none; }
 .customer-store .customer-size-guide { position: fixed; inset: 0; margin: auto; color: var(--ink); max-width: calc(100% - 1.5rem); }

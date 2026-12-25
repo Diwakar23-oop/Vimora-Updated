@@ -54,15 +54,23 @@ async function initialize() {
 }
 
 async function seedDemo() {
-  for (const { image, ...data } of products) {
+  const brandedImages = [
+    '/images/vimora-tshirt-front.svg',
+    '/images/vimora-tshirt-back.svg',
+    '/images/vimora-tshirt-detail.svg',
+  ];
+  for (const { image: _image, ...data } of products) {
     const existing = await db.product.findUnique({ where: { slug: data.slug } });
     if (!existing) {
-      await db.product.create({ data: { ...data, images: [image] } });
+      await db.product.create({ data: { ...data, images: brandedImages } });
       continue;
     }
     const missing = Object.fromEntries(['sku', 'originalPrice', 'subcategory']
       .filter(field => existing[field] == null || existing[field] === '').map(field => [field, data[field]]));
-    if (Object.keys(missing).length) await db.product.update({ where: { id: existing.id }, data: missing });
+    const externalImages = existing.images?.some(url => typeof url === 'string' && url.includes('images.unsplash.com'));
+    if (Object.keys(missing).length || externalImages || !existing.images?.length) {
+      await db.product.update({ where: { id: existing.id }, data: { ...missing, images: brandedImages } });
+    }
   }
   console.log('Demo catalogue seed completed.');
 }

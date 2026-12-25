@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000">
+  <rect width="800" height="1000" fill="#dde3dc"/>
+  <rect x="62" y="62" width="676" height="876" rx="18" fill="#f4f6f2"/>
+  <circle cx="400" cy="500" r="268" fill="#20251f"/>
+  <circle cx="400" cy="500" r="225" fill="#f4f6f2"/>
+  <path d="M400 285c-96 0-174 78-174 174 0 127 174 266 174 266s174-139 174-266c0-96-78-174-174-174zm0 269c-52 0-95-43-95-95s43-95 95-95 95 43 95 95-43 95-95 95z" fill="#20251f"/>
+  <text x="400" y="466" fill="#20251f" font-family="Arial, sans-serif" font-size="30" font-weight="800" text-anchor="middle" letter-spacing="7">VIMORA</text>
+  <text x="400" y="508" fill="#777d74" font-family="Arial, sans-serif" font-size="16" text-anchor="middle" letter-spacing="4">PREMIUM ESSENTIAL</text>
+</svg>

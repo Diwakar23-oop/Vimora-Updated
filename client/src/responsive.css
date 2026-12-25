@@ -61,7 +61,9 @@
 .shop-search input { width: clamp(6rem, 15vw, 13rem); min-width: 0; font-size: 1rem; }
 .sort-select { min-height: 44px; }
 .sort-select select, .filter-list button { min-height: 44px; font-size: .75rem; }
-.product-grid { gap: clamp(1.25rem, 4vw, 2.5rem) clamp(.625rem, 2vw, 1.5rem); }
+.product-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(1rem, 2.5vw, 2rem) clamp(.75rem, 1.5vw, 1.25rem); }
+.shop-grid { max-width: 1180px; margin-inline: auto; }
+.product-image { aspect-ratio: 4 / 5; }
 .product-image, .gallery-main { border-radius: var(--radius); }
 .product-name { display: block; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-size: clamp(.85rem, 1.25vw, 1rem); line-height: 1.35; }
 .product-meta span { font-size: .65rem; color: var(--quiet-ink); }

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000">
+  <rect width="800" height="1000" fill="#eef1ed"/>
+  <ellipse cx="400" cy="900" rx="270" ry="34" fill="#d7ddd7"/>
+  <path d="M302 205c30-48 166-48 196 0l78 42 118 152-94 74-74-76 26 425H248l26-425-74 76-94-74 118-152z" fill="#20251f"/>
+  <path d="M302 205c24-20 172-20 196 0-24 58-172 58-196 0z" fill="#11150f"/>
+  <path d="M326 170c25-25 123-25 148 0-13 54-135 54-148 0z" fill="#eef1ed"/>
+  <path d="M400 214v608" stroke="#343a32" stroke-width="3" opacity=".45"/>
+  <circle cx="400" cy="455" r="76" fill="#f7f8f5"/>
+  <text x="400" y="444" fill="#20251f" font-family="Arial, sans-serif" font-size="34" font-weight="800" text-anchor="middle" letter-spacing="8">VIMORA</text>
+  <text x="400" y="482" fill="#70766d" font-family="Arial, sans-serif" font-size="18" text-anchor="middle" letter-spacing="5">MOVE WITH PURPOSE</text>
+</svg>
