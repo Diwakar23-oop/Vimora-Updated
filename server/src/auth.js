@@ -117,7 +117,11 @@ export function accountActions(config) {
     const admin = req.path === '/admin/login';
     const destination = admin ? '/admin' : customerRedirect(req.body?.next);
     const path = admin || destination === '/account' ? destination : '/account?next=' + encodeURIComponent(destination);
-    const input = z.object({ email, password: z.string().min(1).max(128), remember: z.boolean().optional() }).safeParse(req.body);
+    const input = z.object({
+      email,
+      password: z.string().min(1).max(128),
+      remember: z.union([z.boolean(), z.enum(['true', 'false'])]).optional().transform(value => value === true || value === 'true'),
+    }).safeParse(req.body);
     const user = input.success ? await db.user.findUnique({ where: { email: input.data.email }, include: {
       roles: { include: { role: { include: { permissions: true } } } },
     } }) : null;

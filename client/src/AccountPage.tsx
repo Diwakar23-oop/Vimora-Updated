@@ -1,6 +1,6 @@
 import React from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { ArrowRight, ArrowUpRight, Bell, ChevronDown, ChevronRight, Heart, LogOut, MapPin, Monitor, Package, ShieldCheck, ShoppingBag, UserRound } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bell, ChevronDown, ChevronRight, Eye, EyeOff, Heart, LogOut, MapPin, Monitor, Package, ShieldCheck, ShoppingBag, UserRound } from 'lucide-react';
 import type { SaleOrder, SessionRow, Settings, Shared } from './types';
 import { storefrontTitle } from './storefront-brand';
 import { WorkspaceHeading } from './WorkspaceMetrics';
@@ -40,8 +40,7 @@ export function AccountAccess() {
           : <form className="customer-access-form" onSubmit={submit}>
             {mode === 'register' && <label>Name<input autoComplete="name" required value={form.data.name} onChange={event => form.setData('name', event.target.value)} /></label>}
             {['login', 'register', 'forgot'].includes(mode) && <label>Email<input type="email" autoComplete="email" required value={form.data.email} onChange={event => form.setData('email', event.target.value)} /></label>}
-            {mode !== 'forgot' && mode !== 'verify' && <label>{mode === 'login' ? 'Password' : 'New password'}<input type={passwordVisible ? "text" : "password"} minLength={mode === 'login' ? undefined : 12} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required value={form.data.password} onChange={event => form.setData('password', event.target.value)} /></label>}
-            {mode !== 'forgot' && mode !== 'verify' && <button type="button" className="customer-password-toggle" aria-pressed={passwordVisible} onClick={() => setPasswordVisible(value => !value)}>{passwordVisible ? 'Hide password' : 'Show password'}</button>}
+            {mode !== 'forgot' && mode !== 'verify' && <label>{mode === 'login' ? 'Password' : 'New password'}<span className="customer-password-field"><input type={passwordVisible ? 'text' : 'password'} minLength={mode === 'login' ? undefined : 12} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required value={form.data.password} onChange={event => form.setData('password', event.target.value)} /><button type="button" className="customer-password-toggle" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-pressed={passwordVisible} onClick={() => setPasswordVisible(value => !value)}>{passwordVisible ? <EyeOff size={19} /> : <Eye size={19} />}</button></span></label>}
             {mode === 'login' && <label className="customer-remember"><input type="checkbox" checked={form.data.remember} onChange={event => form.setData('remember', event.target.checked)} /> Remember me</label>}
             <button className="button button-dark" disabled={form.processing}>{form.processing ? 'Please wait…' : mode === 'forgot' ? 'Send reset link' : title} <ArrowRight size={16} /></button>
             {mode === 'forgot' && <button className="button button-outline" type="button" disabled={!form.data.email || form.processing} onClick={() => form.post('/account/resend-verification')}>Resend verification email</button>}

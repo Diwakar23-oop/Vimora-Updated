@@ -89,7 +89,7 @@ export function CustomerOrder() {
     {eligible && !order.requests?.some(request => request.kind === kind) && <form className="customer-order-card customer-order-form" onSubmit={event => {
       event.preventDefault(); form.transform(data => ({ ...data, kind })); form.post(href(order.id) + '/requests');
     }}>
-      <h2>Request {kind === 'return' ? 'a return' : 'cancellation'}</h2>
+      <h2>{kind === 'return' ? 'Request exchange or return' : 'Request cancellation'}</h2>
       <label>Reason<textarea value={form.data.reason} onChange={event => form.setData('reason', event.target.value)} minLength={5} maxLength={1000} rows={3} required /></label>
       <button className="button button-dark" disabled={form.processing}>Send request</button>
     </form>}
@@ -99,17 +99,36 @@ export function CustomerOrder() {
 export function CustomerTracking() {
   const { order } = usePage<Shared & { order: Order }>().props;
   const events = order.events || [];
+  const stages = [
+    { key: 'placed', label: 'Order placed' },
+    { key: 'confirmed', label: 'Confirmed' },
+    { key: 'processing', label: 'Processing' },
+    { key: 'shipped', label: 'Shipped' },
+    { key: 'delivered', label: 'Delivered' },
+  ];
+  const status = order.fulfilmentStatus || 'processing';
+  const currentIndex = status === 'unfulfilled' ? 1
+    : status === 'processing' || status === 'packed' ? 2
+      : status === 'shipped' || status === 'out_for_delivery' ? 3
+        : status === 'delivered' ? 4
+          : status === 'confirmed' ? 1
+            : 0;
   return <Section title={'Track order ' + short(order.id)}>
-    <article className="customer-order-card"><h2>{stageName(order.fulfilmentStatus)}</h2>
-      <p>Payment {stageName(order.paymentStatus)}</p>
-      {order.courier && <p>Courier · {order.courier}</p>}
-      {order.trackingReference && <p>Tracking number · {order.trackingReference}</p>}
-      {order.estimatedDelivery && <p>Estimated delivery · {date(order.estimatedDelivery)}</p>}
+    <article className="customer-tracking-card">
+      <div className="customer-tracking-head"><div><span>Current status</span><h2>{stageName(order.fulfilmentStatus)}</h2></div><span className="customer-tracking-status">Payment {stageName(order.paymentStatus)}</span></div>
+      <div className="customer-tracking-progress" aria-label="Order progress">
+        {stages.map((stage, index) => <div className={(currentIndex < 0 ? index === 0 : index <= currentIndex) ? 'is-done' : ''} key={stage.key}><span>{(currentIndex >= index) ? '✓' : index + 1}</span><strong>{stage.label}</strong></div>)}
+      </div>
+      <div className="customer-tracking-details">
+        {order.courier && <div><span>Courier</span><strong>{order.courier}</strong></div>}
+        {order.trackingReference && <div><span>Tracking number</span><strong>{order.trackingReference}</strong></div>}
+        {order.estimatedDelivery && <div><span>Estimated delivery</span><strong>{date(order.estimatedDelivery)}</strong></div>}
+      </div>
       <ol className="customer-order-timeline">
         {!events.some(event => event.stage === 'placed') && <li><strong>Order placed</strong><time dateTime={order.createdAt}>{timestamp(order.createdAt)}</time></li>}
         {events.map((event, index) => <li key={event.createdAt + event.stage + index}><strong>{stageName(event.stage)}</strong><time dateTime={event.createdAt}>{timestamp(event.createdAt)}</time></li>)}
       </ol>
-      <Link href={href(order.id)}>Back to order</Link>
+      <Link className="button button-dark" href={href(order.id)}>BACK TO ORDER</Link>
     </article>
   </Section>;
 }

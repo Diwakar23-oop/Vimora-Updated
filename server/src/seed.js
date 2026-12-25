@@ -1,6 +1,7 @@
 import './env.js';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
+import { pathToFileURL } from 'node:url';
 import { db } from './db.js';
 import { password, permissions } from './auth.js';
 
@@ -101,20 +102,33 @@ async function initialize() {
       });
     }
     await tx.settings.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } });
-    if (await tx.userRole.count({ where: { role: { name: 'Super Admin' } } })) return;
     const email = z.string().trim().toLowerCase().email().parse(process.env.ADMIN_EMAIL);
     if (!password.safeParse(process.env.ADMIN_PASSWORD).success || /^replace[-_]/i.test(process.env.ADMIN_PASSWORD)) {
       throw new Error('Set ADMIN_PASSWORD to a strong bootstrap password of at least 12 characters and at most 72 bytes.');
     }
     const passwordHash = await bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
-    await tx.user.create({ data: {
-      email, name: 'Vimora Administrator', verifiedAt: new Date(), passwordHash,
-      roles: { create: { role: { connect: { name: 'Super Admin' } } } },
-    } });
+    const existing = await tx.user.findUnique({ where: { email }, include: { roles: true } });
+    if (existing) {
+      await tx.user.update({ where: { id: existing.id }, data: {
+        name: existing.name || 'Vimora Administrator',
+        verifiedAt: existing.verifiedAt || new Date(),
+        passwordHash,
+        suspendedAt: null,
+        deletedAt: null,
+      } });
+      if (!existing.roles.length) {
+        await tx.userRole.create({ data: { userId: existing.id, roleId: (await tx.role.findUniqueOrThrow({ where: { name: 'Super Admin' } })).id } });
+      }
+    } else {
+      await tx.user.create({ data: {
+        email, name: 'Vimora Administrator', verifiedAt: new Date(), passwordHash,
+        roles: { create: { role: { connect: { name: 'Super Admin' } } } },
+      } });
+    }
   }, { timeout: 15000 });
 }
 
-async function seedDemo() {
+export async function seedDemo() {
   const brandedImages = [
     '/images/vimora-tshirt-front.svg',
     '/images/vimora-tshirt-back.svg',
@@ -136,10 +150,12 @@ async function seedDemo() {
   console.log('Demo catalogue seed completed.');
 }
 
-try {
-  await initialize();
-  if (process.argv.includes('--demo')) await seedDemo();
-  console.log('Authorization and settings seed completed.');
-} finally {
-  await db.$disconnect();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    await initialize();
+    if (process.argv.includes('--demo')) await seedDemo();
+    console.log('Authorization and settings seed completed.');
+  } finally {
+    await db.$disconnect();
+  }
 }

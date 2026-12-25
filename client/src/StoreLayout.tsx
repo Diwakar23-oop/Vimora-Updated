@@ -50,8 +50,11 @@ const policyPages = {
     ['Refunds', 'If an order is cancelled after payment, any refund is initiated to the original payment method. Processing times depend on the payment provider.']
   ],
   'Exchange Policy': [
-    ['Size exchanges', 'Exchange eligibility, request window and shipping arrangements must be confirmed by customer support. Exchanges depend on stock availability and item condition. Contact support before returning an item.'],
-    ['Incorrect or defective items', 'Contact customer support with your order number and relevant photographs so the issue can be reviewed.']
+    ['Exchange request window', 'Request an exchange within 7 days of delivery. The item must be unused, unwashed, unworn and returned with original tags, packaging and invoice.'],
+    ['Eligible items', 'Size exchanges are subject to available stock. Discounted, innerwear, personalised and final-sale items may not be eligible unless defective or incorrectly supplied.'],
+    ['How to request', 'Open My Account, select Orders, choose the delivered order and submit an exchange or return request with a reason. Keep the product ready until reviewed.'],
+    ['Collection and dispatch', 'Approved exchanges are collected or returned to the address provided by customer support. A replacement is dispatched after quality check.'],
+    ['Incorrect or defective items', 'Contact customer support within 48 hours of delivery with the order number and photographs. Approved replacements or refunds are prioritised.']
   ],
   'Terms & Conditions': [
     ['Products and pricing', 'Product images and colours may vary slightly by screen. Prices and availability are displayed on the product listing and confirmed before payment.'],
@@ -932,19 +935,9 @@ function Footer({ email, setEmail, onSubscribe, message }) {
   const policies = ['Shipping & Delivery', 'Returns & Refunds', 'Exchange Policy', 'Cancellation Policy', 'Privacy Policy', 'Terms & Conditions'];
   return <footer className="customer-footer content-width">
     <div className="customer-footer-row">
-      <Link href="/" className="customer-footer-brand">{storefrontName}</Link>
-      <nav aria-label="Footer">
-        <Link href="/shop">Shop</Link>
-        <Link href={paths['Our Story']}>Our story</Link>
-        <Link href={paths['Contact Us']}>Contact</Link>
-        <Link href={paths.FAQs}>FAQs</Link>
-        <details>
-          <summary>Policies <ChevronDown size={14} /></summary>
-          <div className="customer-footer-policies">
-            {policies.map(policy => <Link key={policy} href={paths[policy]} onClick={event => { const details = event.currentTarget.closest('details'); if (details) details.open = false; }}>{policy}</Link>)}
-          </div>
-        </details>
-      </nav>
+      <section className="customer-footer-column"><span className="customer-footer-heading">Connect with us</span><Link href={paths['Contact Us']}>Contact us</Link><Link href={paths.FAQs}>FAQs</Link><Link href={paths['Contact Us']}>WhatsApp support</Link><Link href={paths['Contact Us']}>Instagram</Link></section>
+      <section className="customer-footer-column"><span className="customer-footer-heading">Order support</span><Link className="customer-footer-highlight" href="/account/orders">Track your order</Link>{policies.map(policy => <Link key={policy} href={paths[policy]}>{policy}</Link>)}</section>
+      <section className="customer-footer-column"><span className="customer-footer-heading">We are VIMORA</span><Link href={paths['Our Story']}>Our story</Link><Link href="/shop">Shop collection</Link><Link href={paths.FAQs}>Customer care</Link><Link href={paths['Privacy Policy']}>Privacy</Link></section>
       <form className="customer-footer-newsletter" onSubmit={onSubscribe}>
         <label className="sr-only" htmlFor="newsletter-email">Email address for new arrivals</label>
         <div><input id="newsletter-email" type="email" placeholder="Email for new arrivals" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} required />

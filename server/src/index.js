@@ -102,6 +102,7 @@ export function createApp(config, template, integrations = {}) {
     next();
   });
   app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '1mb' }));
   app.use(sessionLayer(config));
   app.use((req, res, next) => {
     if (/^\/(admin|system|account|bag|checkout|wishlist)(?:\/|$)/i.test(req.path)) {
