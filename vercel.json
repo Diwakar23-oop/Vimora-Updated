@@ -5,7 +5,7 @@
   "buildCommand": "npm run build:vercel",
   "functions": {
     "server/api/index.js": {
-      "includeFiles": ["client/dist/*.{html,json}", "public/assets/**"],
+      "includeFiles": "{client/dist/*.{html,json},public/assets/**}",
       "excludeFiles": "{.env*,client/dist/assets/**}",
       "maxDuration": 60
     }
