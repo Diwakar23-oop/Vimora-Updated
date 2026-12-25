@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
 export async function builtAssets() {
   const [template, manifest] = await Promise.all([
@@ -7,5 +8,6 @@ export async function builtAssets() {
     readFile(new URL('../../client/dist/manifest.json', import.meta.url), 'utf8'),
   ]);
   const assetVersion = createHash('sha256').update(template).update(manifest).digest('hex');
-  return { template, assetVersion };
+  const staticAssets = fileURLToPath(new URL('../../public/assets', import.meta.url));
+  return { template, assetVersion, staticAssets };
 }
