@@ -22,6 +22,67 @@ const products = [
   { slug: 'recovery-fleece-pant', name: 'Recovery Fleece Pant', sku: 'VEE-PNT-015', category: 'UNISEX', subcategory: 'Joggers', price: 2999, originalPrice: 3499, description: 'A cosy brushed-fleece pant with a relaxed profile for recovery days and post-training comfort.', image: 'https://images.unsplash.com/photo-1552902865-b72c031ac5ea?auto=format&fit=crop&w=900&q=85', sizes: ['S', 'M', 'L', 'XL', 'XXL'], stock: 13, featured: true }
 ];
 
+const dummyCollections = [
+  ['Aero', 'Performance Tee'],
+  ['Altitude', 'Training Hoodie'],
+  ['Balance', 'Studio Leggings'],
+  ['Breeze', 'Running Tank'],
+  ['Carbon', 'Compression Tights'],
+  ['Circuit', 'Gym Shorts'],
+  ['Cloud', 'Relaxed Joggers'],
+  ['Core', 'Seamless Bra'],
+  ['Drift', 'Everyday Tee'],
+  ['Elevation', 'Track Jacket'],
+  ['Endurance', 'Training Shorts'],
+  ['Flex', 'Yoga Leggings'],
+  ['Flow', 'Racerback Tank'],
+  ['Form', 'Crop Top'],
+  ['Glide', 'Running Tee'],
+  ['Gravity', 'Workout Hoodie'],
+  ['Grid', 'Graphic Tee'],
+  ['Halo', 'Lightweight Jacket'],
+  ['Horizon', 'Long Sleeve Tee'],
+  ['Limit', 'Performance Shorts'],
+  ['Momentum', 'High-Rise Leggings'],
+  ['Motion', 'Sports Bra'],
+  ['Peak', 'Training Joggers'],
+  ['Pivot', 'Studio Tank'],
+  ['Pulse', 'Compression Tee'],
+  ['Rhythm', 'Yoga Shorts'],
+  ['Rise', 'Fleece Hoodie'],
+  ['Route', 'Running Shorts'],
+  ['Sculpt', 'Seamless Leggings'],
+  ['Sprint', 'Athletic Tee'],
+  ['Stride', 'Track Pants'],
+  ['Summit', 'Weather Jacket'],
+  ['Tempo', 'Gym Vest'],
+  ['Velocity', 'Training Tee'],
+  ['Zen', 'Recovery Joggers'],
+];
+
+const dummyProducts = dummyCollections.map(([namePrefix, subcategory], index) => {
+  const number = index + 16;
+  const categories = ['MEN', 'WOMEN', 'UNISEX'];
+  const category = categories[index % categories.length];
+  const price = 1299 + (index % 7) * 300;
+  const code = subcategory.replace(/[^A-Z]/gi, '').slice(0, 3).toUpperCase();
+  return {
+    slug: `dummy-${namePrefix.toLowerCase()}-${index + 16}`,
+    name: `${namePrefix} ${subcategory}`,
+    sku: `VEE-${code}-${String(number).padStart(3, '0')}`,
+    category,
+    subcategory,
+    price,
+    originalPrice: price + 400,
+    description: `A premium Vimora ${subcategory.toLowerCase()} designed with soft stretch, breathable comfort and an easy modern silhouette for training and everyday wear.`,
+    sizes: category === 'WOMEN' ? ['XS', 'S', 'M', 'L', 'XL'] : ['S', 'M', 'L', 'XL', 'XXL'],
+    stock: 10 + (index % 22),
+    featured: index % 6 === 0,
+  };
+});
+
+const catalogueProducts = [...products, ...dummyProducts];
+
 async function initialize() {
   await db.$transaction(async tx => {
     await tx.permission.createMany({ data: permissions.map(key => ({ key })), skipDuplicates: true });
@@ -59,7 +120,7 @@ async function seedDemo() {
     '/images/vimora-tshirt-back.svg',
     '/images/vimora-tshirt-detail.svg',
   ];
-  for (const { image: _image, ...data } of products) {
+  for (const { image: _image, ...data } of catalogueProducts) {
     const existing = await db.product.findUnique({ where: { slug: data.slug } });
     if (!existing) {
       await db.product.create({ data: { ...data, images: brandedImages } });
