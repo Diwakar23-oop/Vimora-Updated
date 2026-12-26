@@ -885,15 +885,6 @@
   font-family: 'Manrope', sans-serif;
   font-size: clamp(.95rem, 3.5vw, 1.25rem);
   letter-spacing: -.04em;
-  display: inline-flex;
-  align-items: center;
-  gap: .35rem;
-}
-.customer-store .customer-wordmark img {
-  width: 44px;
-  height: 44px;
-  object-fit: contain;
-  border-radius: .35rem;
 }
 .customer-store .customer-desktop-nav {
   gap: .15rem;
@@ -1122,48 +1113,17 @@
   text-align: left;
 }
 
-.customer-store .customer-menu-brand {
-  width: 58px;
-  height: 58px;
-  object-fit: contain;
-  border-radius: .45rem;
-  background: #fff;
-}
-.customer-store .customer-access-brand {
-  width: 84px;
-  height: 84px;
-  margin-bottom: .4rem;
-  object-fit: contain;
-  border-radius: .7rem;
-}
 .customer-store .customer-footer-bottom {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
 }
-.customer-store .customer-footer-bottom img {
-  width: 54px;
-  height: 54px;
-  object-fit: contain;
-  border-radius: .5rem;
-  background: #fff;
-}
 .customer-store .customer-footer-column .customer-footer-highlight {
   color: #fff !important;
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
-}
-.customer-store .story-brand-mark {
-  position: relative;
-  width: 72px;
-  height: 72px;
-  margin-bottom: 1rem;
-  object-fit: contain;
-  border-radius: .6rem;
-  background: #fff;
-  box-shadow: 0 10px 30px rgba(0,0,0,.18);
 }
 
 @media (max-width: 760px) {

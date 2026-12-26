@@ -31,7 +31,6 @@ export function AccountAccess() {
 
   return <main className="customer-access content-width">
     <Head title={storefrontTitle(title)} />
-    <img className="customer-access-brand" src="/images/brand/vimora-logo.png" alt="VIMORA" />
     <h1>{title}</h1>
     <div className="customer-access-card">
       {flash && <p className="admin-message" role="status" aria-live="polite">{flash}</p>}

@@ -343,10 +343,7 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
       <header className="customer-header" aria-label="Store header">
         <div className="customer-header-group">
           <button className="customer-icon" type="button" onClick={() => { setMenuQuery(props.search || ''); setMenuOpen(true); }} aria-expanded={menuOpen} aria-controls="customer-menu" aria-label="Open menu"><Menu size={20} /></button>
-          <Link href="/" className="customer-wordmark" aria-label={storefrontName + " home"}>
-            <img src="/images/brand/vimora-logo.png" alt="" />
-            <span>{storefrontName}</span>
-          </Link>
+          <Link href="/" className="customer-wordmark" aria-label={storefrontName + " home"}>{storefrontName}</Link>
         </div>
         <nav className="customer-desktop-nav" aria-label="Shop"><Link href="/shop">Shop</Link><Link href="/shop?sort=newest">New arrivals</Link><Link href="/shop?sort=bestsellers">Best sellers</Link></nav>
         <div className="customer-header-group">
@@ -362,7 +359,7 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
       onClick={event => { if (event.target === event.currentTarget || (event.target as Element).closest('a[href]')) menu.current?.close(); }}>
       <div className="customer-menu-content">
         <div className="customer-menu-heading">
-          {searchOpen ? <strong>Search</strong> : <img className="customer-menu-brand" src="/images/brand/vimora-logo.png" alt={storefrontName} />}
+        <strong>{searchOpen ? 'Search' : storefrontName}</strong>
           <button type="button" className="customer-icon" aria-label="Close menu" onClick={() => menu.current?.close()}><X size={21} /></button>
         </div>
         <form className="customer-menu-search" role="search" onSubmit={event => { event.preventDefault(); setSearchOpen(false); setMenuOpen(false); router.get('/shop', { q: menuQuery.trim() }); }}>
@@ -896,7 +893,7 @@ function CheckoutPage({ cart, subtotal, addresses, account, onSuccess }) {
 
 function StoryPage({ onShop }) {
   return <main className="story-page">
-    <section className="story-hero"><img src="https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=1800&q=85" alt="Training space ready for a new challenge" /><div className="story-overlay" /><div className="story-copy"><img className="story-brand-mark" src="/images/brand/vimora-logo.png" alt="VIMORA" /><span className="eyebrow eyebrow-light">OUR PHILOSOPHY</span><h1>BUILT FOR<br /><i>THE EVERYDAY ATHLETE.</i></h1><p>Movement belongs to everyone. We create considered activewear for training, recovery and everything in between. No noise. No unnecessary. Just pieces designed to help you feel ready.</p><button className="button button-light" onClick={onShop}>Explore the collection <ArrowUpRight size={16} /></button></div></section>
+    <section className="story-hero"><img src="https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=1800&q=85" alt="Training space ready for a new challenge" /><div className="story-overlay" /><div className="story-copy"><span className="eyebrow eyebrow-light">OUR PHILOSOPHY</span><h1>BUILT FOR<br /><i>THE EVERYDAY ATHLETE.</i></h1><p>Movement belongs to everyone. We create considered activewear for training, recovery and everything in between. No noise. No unnecessary. Just pieces designed to help you feel ready.</p><button className="button button-light" onClick={onShop}>Explore the collection <ArrowUpRight size={16} /></button></div></section>
     <section className="story-note content-width"><span className="eyebrow">THE WAY WE MOVE</span><h2>Show up.<br /><i>Move forward.</i></h2><p>There is no single definition of progress. It is the first rep, the long walk, the stretch between plans. Our activewear is made for all of it.</p></section>
   </main>;
 }
@@ -961,7 +958,6 @@ function Footer({ email, setEmail, onSubscribe, message }) {
       </form>
     </div>
     <div className="customer-footer-bottom">
-      <img src="/images/brand/vimora-logo.png" alt={storefrontName} />
       <small>© {new Date().getFullYear()} {storefrontName}</small>
     </div>
   </footer>;
