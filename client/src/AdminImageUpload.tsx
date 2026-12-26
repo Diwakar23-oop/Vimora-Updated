@@ -26,7 +26,7 @@ export default function AdminImageUpload({ onUploaded, label = 'Upload image', m
         }
         try {
           const response = await fetch('/api/admin/media', { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
-          const data = await response.json();
+          const data = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(data.message || 'Could not upload the image.');
           if (typeof data.url !== 'string') throw new Error('The image upload returned an invalid URL.');
           onUploaded(data.url);
@@ -41,7 +41,7 @@ export default function AdminImageUpload({ onUploaded, label = 'Upload image', m
   return <div>
     <label className="adm-btn ghost adm-image-picker">
       <ImagePlus size={16} />{busy ? 'Uploading…' : label}
-      <input type="file" disabled={busy} multiple={multiple} accept="image/png,image/jpeg,image/webp" onChange={upload} />
+      <input type="file" disabled={busy} multiple={multiple} accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" onChange={upload} />
     </label>
     {error && <p role="alert">{error}</p>}
   </div>;

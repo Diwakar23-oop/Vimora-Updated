@@ -61,6 +61,21 @@ test('media upload stores bytes as a public Blob and returns its URL', async () 
   assert.equal(isManagedBlobUrl('https://other.example/admin-images/image.png'), false);
 });
 
+test('media upload reports Blob service failures without exposing the error', async () => {
+  const logged = [];
+  const handlers = createMediaHandlers({
+    hasCredentials: () => true,
+    putBlob: async () => { throw new Error('secret-sdk-details'); },
+    logger: { error: value => logged.push(value) },
+  });
+  const res = response();
+  await handlers.uploadMedia({ get: () => 'image/png', body: png, requestId: 'request-1' }, res);
+  assert.equal(res.statusCode, 502);
+  assert.equal(res.body.message.includes('secret-sdk-details'), false);
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0].event, 'media_upload_failed');
+});
+
 test('media deletion refuses referenced images and only deletes managed Blob URLs', async () => {
   let deletions = 0;
   const deleted = [];

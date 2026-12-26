@@ -58,6 +58,7 @@ export function createMediaHandlers({
   putBlob = put,
   deleteBlob = del,
   hasCredentials = blobCredentialsConfigured,
+  logger,
   isReferenced = mediaIsReferenced,
   writeAudit = (req, action, target) => db.auditLog.create({
     data: { actorId: req.user.id, action, target },
@@ -73,12 +74,24 @@ export function createMediaHandlers({
       return res.status(503).json({ message: 'Image storage is not configured. Set BLOB_READ_WRITE_TOKEN on the server.' });
     }
     const pathname = `admin-images/${randomUUID()}.${extensions[mime]}`;
-    const blob = await putBlob(pathname, req.body, {
-      access: 'public',
-      addRandomSuffix: true,
-      contentType: mime,
-      cacheControlMaxAge: 31536000,
-    });
+    let blob;
+    try {
+      blob = await putBlob(pathname, req.body, {
+        access: 'public',
+        addRandomSuffix: true,
+        contentType: mime,
+        cacheControlMaxAge: 31536000,
+        token: process.env.BLOB_READ_WRITE_TOKEN,
+      });
+    } catch (error) {
+      logger?.error({
+        event: 'media_upload_failed',
+        requestId: req.requestId,
+        code: error?.code,
+        name: error?.name,
+      });
+      return res.status(502).json({ message: 'Image upload failed because the image storage service could not complete the request.' });
+    }
     if (typeof blob.url !== 'string' || !isManagedBlobUrl(blob.url)) {
       throw new Error('Vercel Blob returned an unexpected public image URL.');
     }
@@ -97,7 +110,17 @@ export function createMediaHandlers({
     if (await isReferenced(url)) {
       return res.status(409).json({ message: 'This image is still used by store content.' });
     }
-    await deleteBlob(url);
+    try {
+      await deleteBlob(url);
+    } catch (error) {
+      logger?.error({
+        event: 'media_delete_failed',
+        requestId: req.requestId,
+        code: error?.code,
+        name: error?.name,
+      });
+      return res.status(502).json({ message: 'Image storage could not remove the image.' });
+    }
     await writeAudit(req, 'media.delete', new URL(url).pathname.slice(1));
     res.json({ ok: true });
   }

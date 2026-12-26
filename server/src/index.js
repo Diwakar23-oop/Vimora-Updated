@@ -116,7 +116,10 @@ export function createApp(config, template, integrations = {}) {
   const limiter = (scope, limit) => persistentRateLimit(scope, {
     windowMs: 60000, limit, message: { message: 'Too many requests. Try again in a minute.' },
   });
-  const media = createMediaHandlers(integrations.blobStorage);
+  const media = createMediaHandlers({
+    ...integrations.blobStorage,
+    logger: config.logger,
+  });
   app.post('/api/newsletter', limiter('newsletter', 8), async (req, res) => {
     const { email } = z.object({
       email: z.string().trim().toLowerCase().max(254).email(), consent: z.literal(true),
