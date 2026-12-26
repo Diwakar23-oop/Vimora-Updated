@@ -683,6 +683,36 @@
 .adm-shell .adm-row-meta { font-size: .8rem; color: var(--adm-muted); }
 .adm-shell .adm-entry { margin-block: .8rem; }
 .adm-shell .adm-entry img { width: 72px; height: 48px; object-fit: cover; border-radius: .5rem; }
+.adm-shell .admin-product-image-field {
+  display: grid;
+  gap: .55rem;
+  min-width: 0;
+}
+.adm-shell .admin-product-image-field > span {
+  color: var(--adm-muted);
+  font-size: .78rem;
+  font-weight: 700;
+}
+.adm-shell .adm-owner-image-preview {
+  position: relative;
+  width: min(100%, 220px);
+  height: 140px;
+  overflow: hidden;
+  border: 1px solid var(--adm-line);
+  border-radius: 10px;
+  background: #f1f2ed;
+}
+.adm-shell .adm-owner-image-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.adm-shell .adm-owner-image-preview .adm-icon-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: #fff;
+}
 .adm-shell .adm-entry-description { white-space: pre-wrap; }
 .adm-shell .adm-entry-content { display: grid; gap: .7rem; }
 .adm-shell .adm-fieldset { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .4rem 1rem; border: 1px solid var(--adm-line); border-radius: .5rem; }

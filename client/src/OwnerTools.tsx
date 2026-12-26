@@ -181,9 +181,9 @@ function ContentEditor({ tab, row, onSave, onClose, busy, error }: {
     const placement = { position: Number(text('position')), active: fields.has('active') };
     if (tab === 'categories') return void onSave({ ...placement, key: row.key || text('key'), label: text('label') });
     if (tab === 'banners') return void onSave({ ...placement, title: text('title'), subtitle: text('subtitle') || null,
-      image: text('image'), mobileImage: text('mobileImage') || null, actionLabel: text('actionLabel'), actionPath: text('actionPath') });
+      image, mobileImage: mobileImage || null, actionLabel: text('actionLabel'), actionPath: text('actionPath') });
     return void onSave({ ...placement, title: text('title'), slug: text('slug'), description: text('description') || null,
-      image: text('image') || null, productIds: products.map(({ id }) => id) });
+      image: image || null, productIds: products.map(({ id }) => id) });
   }
 
   return <WorkspaceDialog title={`${row.id || row.key ? 'Edit' : 'Add'} ${singular[tab]}`} onClose={onClose}>
@@ -194,13 +194,19 @@ function ContentEditor({ tab, row, onSave, onClose, busy, error }: {
       <label>Display name<input name="label" required defaultValue={row.label} maxLength={80} /></label>
     </> : <>
       <label>Title<input name="title" required defaultValue={row.title} maxLength={tab === 'banners' ? 90 : 120} /></label>
-      <label>Image URL<input name="image" required={tab === 'banners'} value={image} onChange={event => setImage(event.target.value)} placeholder="https://" /></label>
-      <AdminImageUpload onUploaded={setImage} />
+      <div className="admin-product-image-field">
+        <span>{tab === 'banners' ? 'Desktop banner image' : 'Collection image'}</span>
+        {image && <div className="adm-owner-image-preview"><img src={image} alt="" /><button type="button" className="adm-icon-btn" aria-label="Remove image" onClick={() => setImage('')}><Trash2 size={13} /></button></div>}
+        <AdminImageUpload onUploaded={setImage} label="Choose image" />
+      </div>
     </>}
     {tab === 'banners' && <>
       <label>Subtitle<input name="subtitle" defaultValue={row.subtitle || ''} maxLength={250} /></label>
-      <label>Mobile image URL<input name="mobileImage" value={mobileImage} onChange={event => setMobileImage(event.target.value)} placeholder="https://" /></label>
-      <AdminImageUpload onUploaded={setMobileImage} label="Upload mobile image" />
+      <div className="admin-product-image-field">
+        <span>Mobile banner image</span>
+        {mobileImage && <div className="adm-owner-image-preview"><img src={mobileImage} alt="" /><button type="button" className="adm-icon-btn" aria-label="Remove mobile image" onClick={() => setMobileImage('')}><Trash2 size={13} /></button></div>}
+        <AdminImageUpload onUploaded={setMobileImage} label="Choose mobile image" />
+      </div>
       <label>Button label<input name="actionLabel" required defaultValue={row.actionLabel || 'Shop now'} maxLength={40} /></label>
       <label>Button link<input name="actionPath" required defaultValue={row.actionPath || '/shop'} maxLength={350} /></label>
     </>}

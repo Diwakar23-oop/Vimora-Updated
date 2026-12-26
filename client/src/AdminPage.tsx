@@ -430,8 +430,10 @@ export default function AdminPage() {
           <div className="admin-product-fields">
             {[['name', 'Product name'], ['slug', 'Product URL slug'], ['sku', 'SKU'], ['category', 'Category'], ['subcategory', 'Subcategory'], ['price', 'Selling price (INR)'], ['originalPrice', 'Original price / MRP (INR)'], ['stock', 'Total stock']].map(([key, label]) => <label key={key}>{label}<input required={['name', 'slug', 'category', 'price'].includes(key)} type={['price', 'originalPrice', 'stock'].includes(key) ? 'number' : 'text'} min={['price', 'originalPrice'].includes(key) ? '0.01' : key === 'stock' ? '0' : undefined} step={['price', 'originalPrice'].includes(key) ? '0.01' : key === 'stock' ? '1' : undefined} value={draft[key]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} /></label>)}
             <label>Description<textarea value={draft.description} onChange={event => setDraft(current => ({ ...current, description: event.target.value }))} rows={3} /></label>
-            <label>Image URLs (one per line)<textarea value={draft.images} onChange={event => setDraft(current => ({ ...current, images: event.target.value }))} rows={3} placeholder="Upload images to add Blob URLs; existing URLs remain supported." /></label>
-            <AdminImageUpload multiple onUploaded={url => setDraft(current => ({ ...current, images: [current.images, url].filter(Boolean).join('\n') }))} />
+            <div className="admin-product-image-field">
+              <span>Product images</span>
+              <AdminImageUpload multiple label="Choose product images" onUploaded={url => setDraft(current => ({ ...current, images: [current.images, url].filter(Boolean).join('\n') }))} />
+            </div>
             <label>Sizes (comma separated)<input value={draft.sizes} onChange={event => setDraft(current => ({ ...current, sizes: event.target.value }))} placeholder="XS,S,M,L,XL,XXL" /></label>
             <label>Status<select value={draft.status} onChange={event => setDraft(current => ({ ...current, status: event.target.value }))}><option value="active">Active</option><option value="draft">Draft</option></select></label>
             <label className="admin-check-field"><input type="checkbox" checked={draft.featured} onChange={event => setDraft(current => ({ ...current, featured: event.target.checked }))} /> Featured product</label>
