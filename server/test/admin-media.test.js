@@ -73,7 +73,39 @@ test('media upload reports Blob service failures without exposing the error', as
   assert.equal(res.statusCode, 502);
   assert.equal(res.body.message.includes('secret-sdk-details'), false);
   assert.equal(logged.length, 1);
-  assert.equal(logged[0].event, 'media_upload_failed');
+  assert.equal(logged[0].event, 'media_upload_stage');
+  assert.equal(logged[0].stage, 'blob_upload');
+});
+
+test('media upload rejects an invalid returned Blob URL', async () => {
+  const logged = [];
+  const handlers = createMediaHandlers({
+    hasCredentials: () => true,
+    putBlob: async () => ({ pathname: 'admin-images/invalid.png', url: 'https://other.example/invalid.png' }),
+    logger: { error: value => logged.push(value) },
+  });
+  const res = response();
+  await handlers.uploadMedia({ get: () => 'image/png', body: png, requestId: 'request-2' }, res);
+  assert.equal(res.statusCode, 502);
+  assert.equal(res.body.message, 'Image storage returned an invalid public image URL.');
+  assert.equal(logged[0].stage, 'returned_url_validation');
+  assert.equal(logged[0].code, 'INVALID_BLOB_URL');
+});
+
+test('media upload succeeds when audit database logging fails', async () => {
+  const logged = [];
+  const handlers = createMediaHandlers({
+    hasCredentials: () => true,
+    putBlob: async () => ({ pathname: 'admin-images/audit-failure.png', url: blobUrl }),
+    writeAudit: async () => { throw Object.assign(new Error('audit unavailable'), { code: 'AUDIT_DB_FAIL' }); },
+    logger: { error: value => logged.push(value) },
+  });
+  const res = response();
+  await handlers.uploadMedia({ get: () => 'image/png', body: png, requestId: 'request-3', user: { id: 'admin' } }, res);
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.url, blobUrl);
+  assert.equal(logged[0].stage, 'audit_database');
+  assert.equal(logged[0].code, 'AUDIT_DB_FAIL');
 });
 
 test('media deletion refuses referenced images and only deletes managed Blob URLs', async () => {

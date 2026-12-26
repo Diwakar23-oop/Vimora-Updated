@@ -133,6 +133,24 @@ export function createApp(config, template, integrations = {}) {
   app.use('/api/checkout', limiter('checkout', 30), createCheckoutRouter(integrations));
   app.post('/api/admin/media', permitMedia, limiter('media-upload', 10), express.raw({ type: imageTypes, limit: maxImageSize }), media.uploadMedia);
   app.delete('/api/admin/media', permitMediaDelete, limiter('media-delete', 20), media.deleteMedia);
+  app.use('/api/admin/media', (error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    config.logger.error({
+      event: 'media_upload_stage',
+      requestId: req.requestId,
+      stage: 'request_middleware',
+      name: error?.name,
+      code: error?.code || error?.type,
+    });
+    if (error?.type === 'entity.too.large') {
+      return res.status(413).json({ message: 'Choose a PNG, JPEG or WEBP image under 2 MB.' });
+    }
+    return res.status(error?.status >= 400 && error?.status < 600 ? error.status : 500).json({
+      message: error?.status >= 400 && error?.status < 500
+        ? (error.message || 'The image upload request could not be completed.')
+        : 'The image upload could not be completed.',
+    });
+  });
   app.post('/api/store/view', limiter('store-view', 90), recordStoreView);
   app.post('/api/enquiries', limiter('enquiry', 5), submitEnquiry);
   app.use('/api/admin/owner', owner);
