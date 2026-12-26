@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown,
-  Heart, Menu, Minus, Package as PackageIcon, Plus, Search, ShieldCheck, ShoppingBag, Truck, UserRound, X
+  Heart, Menu, MessageSquare, Minus, Package as PackageIcon, Plus, Search, ShieldCheck, ShoppingBag, Truck, UserRound, X
 } from 'lucide-react';
 import type { SavedAddress } from './CustomerPages';
 import type { Shared, Product, CartItem } from './types';
@@ -343,7 +343,10 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
       <header className="customer-header" aria-label="Store header">
         <div className="customer-header-group">
           <button className="customer-icon" type="button" onClick={() => { setMenuQuery(props.search || ''); setMenuOpen(true); }} aria-expanded={menuOpen} aria-controls="customer-menu" aria-label="Open menu"><Menu size={20} /></button>
-          <Link href="/" className="customer-wordmark">{storefrontName}</Link>
+          <Link href="/" className="customer-wordmark" aria-label={storefrontName + " home"}>
+            <img src="/images/brand/vimora-logo.png" alt="" />
+            <span>{storefrontName}</span>
+          </Link>
         </div>
         <nav className="customer-desktop-nav" aria-label="Shop"><Link href="/shop">Shop</Link><Link href="/shop?sort=newest">New arrivals</Link><Link href="/shop?sort=bestsellers">Best sellers</Link></nav>
         <div className="customer-header-group">
@@ -358,7 +361,10 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
       onClose={() => { setMenuOpen(false); setSearchOpen(false); }}
       onClick={event => { if (event.target === event.currentTarget || (event.target as Element).closest('a[href]')) menu.current?.close(); }}>
       <div className="customer-menu-content">
-        <div className="customer-menu-heading"><strong>{searchOpen ? 'Search' : storefrontName}</strong><button type="button" className="customer-icon" aria-label="Close menu" onClick={() => menu.current?.close()}><X size={21} /></button></div>
+        <div className="customer-menu-heading">
+          {searchOpen ? <strong>Search</strong> : <img className="customer-menu-brand" src="/images/brand/vimora-logo.png" alt={storefrontName} />}
+          <button type="button" className="customer-icon" aria-label="Close menu" onClick={() => menu.current?.close()}><X size={21} /></button>
+        </div>
         <form className="customer-menu-search" role="search" onSubmit={event => { event.preventDefault(); setSearchOpen(false); setMenuOpen(false); router.get('/shop', { q: menuQuery.trim() }); }}>
           <input autoFocus={searchOpen} aria-label="Search products" placeholder="Search the collection" value={menuQuery} onChange={event => setMenuQuery(event.target.value)} />
           <button type="submit" className="customer-icon" aria-label="Submit search"><Search size={19} /></button>
@@ -473,8 +479,8 @@ function HomePage({ banners, collectionFeatures, categories, newest, bestsellers
     <section className="customer-hero" aria-label="Featured collection">
       <picture>
         {banner?.mobileImage && <source media="(max-width: 760px)" srcSet={banner.mobileImage} />}
-        {banner ? <StoreImage src={banner.image} alt="" fetchPriority="high" /> :
-          <img src={defaultHero + '&w=1280&q=80'} alt="" fetchPriority="high"
+        {banner ? <StoreImage src={banner.image} alt="" /> :
+          <img src={defaultHero + '&w=1280&q=80'} alt=""
             srcSet={[640, 960, 1280, 1920].map(width => defaultHero + '&w=' + width + '&q=80 ' + width + 'w').join(', ')} sizes="100vw" />}
       </picture>
       <div className="customer-hero-copy">
@@ -490,6 +496,13 @@ function HomePage({ banners, collectionFeatures, categories, newest, bestsellers
         <button className="customer-icon" type="button" aria-label="Previous banner" onClick={() => setBannerIndex(index => (index + banners.length - 1) % banners.length)}><ArrowLeft size={18} /></button>
         <button className="customer-icon" type="button" aria-label="Next banner" onClick={() => setBannerIndex(index => (index + 1) % banners.length)}><ArrowRight size={18} /></button>
       </nav>}
+    </section>
+
+    <section className="customer-benefits content-width" aria-label="Shopping benefits">
+      <article><Truck size={19} aria-hidden="true" /><div><strong>Delivery</strong><span>Calculated at checkout</span></div></article>
+      <article><ShieldCheck size={19} aria-hidden="true" /><div><strong>Secure payment</strong><span>Protected Razorpay checkout</span></div></article>
+      <Link href="/policies/contact-us"><MessageSquare size={19} aria-hidden="true" /><div><strong>Customer care</strong><span>Order and product support</span></div></Link>
+      <Link href="/policies/returns-refunds"><PackageIcon size={19} aria-hidden="true" /><div><strong>Returns</strong><span>Review eligibility before sending</span></div></Link>
     </section>
 
     {categories.length > 0 && <section className="customer-categories content-width" aria-labelledby="collections">
@@ -627,7 +640,7 @@ function ProductPage({ product, onBack, onAdd, onBuyNow, related, wishlist, onWi
     <button className="back-link" onClick={onBack}><ArrowLeft size={16} /> BACK TO SHOP</button>
     <div className="product-detail-layout">
       <div className="product-gallery">
-        <div className="gallery-main"><StoreImage src={images[activeImage]} alt={product.name} fetchPriority="high"
+        <div className="gallery-main"><StoreImage src={images[activeImage]} alt={product.name}
           fallback={<div className="gallery-placeholder">Product image unavailable</div>} /></div>
         {images.length > 1 && <div className="gallery-thumbs">{images.map((src, index) => <button key={`${src}-${index}`} className={activeImage === index ? 'active' : ''} onClick={() => setActiveImage(index)} aria-label={`View image ${index + 1}`}><StoreImage src={src} alt="" loading="lazy" fallback={<PackageIcon size={18} />} /></button>)}</div>}
       </div>
@@ -883,7 +896,7 @@ function CheckoutPage({ cart, subtotal, addresses, account, onSuccess }) {
 
 function StoryPage({ onShop }) {
   return <main className="story-page">
-    <section className="story-hero"><img src="https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=1800&q=85" alt="Training space ready for a new challenge" /><div className="story-overlay" /><div className="story-copy"><span className="eyebrow eyebrow-light">OUR PHILOSOPHY</span><h1>BUILT FOR<br /><i>THE EVERYDAY ATHLETE.</i></h1><p>Movement belongs to everyone. We create considered activewear for training, recovery and everything in between. No noise. No unnecessary. Just pieces designed to help you feel ready.</p><button className="button button-light" onClick={onShop}>Explore the collection <ArrowUpRight size={16} /></button></div></section>
+    <section className="story-hero"><img src="https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=1800&q=85" alt="Training space ready for a new challenge" /><div className="story-overlay" /><div className="story-copy"><img className="story-brand-mark" src="/images/brand/vimora-logo.png" alt="VIMORA" /><span className="eyebrow eyebrow-light">OUR PHILOSOPHY</span><h1>BUILT FOR<br /><i>THE EVERYDAY ATHLETE.</i></h1><p>Movement belongs to everyone. We create considered activewear for training, recovery and everything in between. No noise. No unnecessary. Just pieces designed to help you feel ready.</p><button className="button button-light" onClick={onShop}>Explore the collection <ArrowUpRight size={16} /></button></div></section>
     <section className="story-note content-width"><span className="eyebrow">THE WAY WE MOVE</span><h2>Show up.<br /><i>Move forward.</i></h2><p>There is no single definition of progress. It is the first rep, the long walk, the stretch between plans. Our activewear is made for all of it.</p></section>
   </main>;
 }
@@ -891,6 +904,7 @@ function StoryPage({ onShop }) {
 function PolicyPage({ title, sections, supportEmail }: { title: string; sections: string[][]; supportEmail?: string }) {
   return <main className="policy-page content-width">
     <span className="eyebrow">Customer care</span><h1>{title}</h1>
+    <small className="policy-updated">Last updated: 26 December 2026</small>
     <article>{sections.map(([heading, body]) => <section key={heading}><h2>{heading}</h2><p>{body}</p></section>)}</article>
     {title === 'Contact Us' && <EnquiryForm supportEmail={supportEmail} />}
   </main>;
@@ -935,7 +949,7 @@ function Footer({ email, setEmail, onSubscribe, message }) {
   const policies = ['Shipping & Delivery', 'Returns & Refunds', 'Exchange Policy', 'Cancellation Policy', 'Privacy Policy', 'Terms & Conditions'];
   return <footer className="customer-footer content-width">
     <div className="customer-footer-row">
-      <section className="customer-footer-column"><span className="customer-footer-heading">Connect with us</span><Link href={paths['Contact Us']}>Contact us</Link><Link href={paths.FAQs}>FAQs</Link><Link href={paths['Contact Us']}>WhatsApp support</Link><Link href={paths['Contact Us']}>Instagram</Link></section>
+      <section className="customer-footer-column"><span className="customer-footer-heading">Connect with us</span><Link href={paths['Contact Us']}>Contact us</Link><Link href={paths.FAQs}>FAQs</Link><Link href={paths['Shipping & Delivery']}>Shipping</Link><Link href={paths['Our Story']}>Our story</Link></section>
       <section className="customer-footer-column"><span className="customer-footer-heading">Order support</span><Link className="customer-footer-highlight" href="/account/orders">Track your order</Link>{policies.map(policy => <Link key={policy} href={paths[policy]}>{policy}</Link>)}</section>
       <section className="customer-footer-column"><span className="customer-footer-heading">We are VIMORA</span><Link href={paths['Our Story']}>Our story</Link><Link href="/shop">Shop collection</Link><Link href={paths.FAQs}>Customer care</Link><Link href={paths['Privacy Policy']}>Privacy</Link></section>
       <form className="customer-footer-newsletter" onSubmit={onSubscribe}>
@@ -946,6 +960,9 @@ function Footer({ email, setEmail, onSubscribe, message }) {
         {message && <p role="status">{message}</p>}
       </form>
     </div>
-    <small className="customer-footer-bottom">© {new Date().getFullYear()} {storefrontName}</small>
+    <div className="customer-footer-bottom">
+      <img src="/images/brand/vimora-logo.png" alt={storefrontName} />
+      <small>© {new Date().getFullYear()} {storefrontName}</small>
+    </div>
   </footer>;
 }

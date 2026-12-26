@@ -31,10 +31,11 @@ export function AccountAccess() {
 
   return <main className="customer-access content-width">
     <Head title={storefrontTitle(title)} />
+    <img className="customer-access-brand" src="/images/brand/vimora-logo.png" alt="VIMORA" />
     <h1>{title}</h1>
     <div className="customer-access-card">
-      {flash && <p className="admin-message" role="status">{flash}</p>}
-      {Object.values(errors).length > 0 && <div className="admin-message" role="alert">{Object.values(errors).map(message => <p key={message}>{message}</p>)}</div>}
+      {flash && <p className="admin-message" role="status" aria-live="polite">{flash}</p>}
+      {Object.values(errors).length > 0 && <div className="admin-message" role="alert" aria-live="assertive">{Object.values(errors).map(message => <p key={message}>{message}</p>)}</div>}
       {mode === 'register' && !options.registrationEnabled ? <p>Registration is closed.</p>
         : !validLink ? <p>Open the link from your email to continue.</p>
           : <form className="customer-access-form" onSubmit={submit}>

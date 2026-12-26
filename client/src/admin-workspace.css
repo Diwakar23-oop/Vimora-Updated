@@ -741,3 +741,131 @@
   .adm-shell .adm-stat { gap: .5rem; padding: .7rem; }
   .adm-shell .adm-stat-icon { width: 30px; height: 30px; }
 }
+
+/* Neutral premium admin surface */
+.adm-shell {
+  --adm-burgundy: #171916;
+  --adm-burgundy-dark: #171916;
+  --adm-burgundy-soft: #eceee8;
+  --adm-gold: #777a75;
+  --adm-gold-soft: #f1f2ed;
+  --adm-ivory: #f7f7f3;
+  --adm-paper: #ffffff;
+  --adm-ink: #171916;
+  --adm-muted: #696d67;
+  --adm-line: #dfe2dc;
+  --adm-line-soft: #edf0ea;
+  --adm-radius: 12px;
+  background: #f7f7f3;
+}
+.adm-shell .adm-sidebar {
+  background: #171916;
+  color: #f5f6f1;
+}
+.adm-shell .adm-brand {
+  color: #f5f6f1;
+  border-bottom-color: rgba(255,255,255,.09);
+}
+.adm-shell .adm-brand-mark {
+  border-color: #777a75;
+  background: #2a2d28;
+  color: #fff;
+}
+.adm-shell .adm-nav-link {
+  border-radius: 8px;
+  color: #cfd2cb;
+}
+.adm-shell .adm-nav-link.active {
+  background: #343731;
+  color: #fff;
+  box-shadow: none;
+}
+.adm-shell .adm-nav-link.active::before {
+  background: #fff;
+}
+.adm-shell .adm-nav-label {
+  color: #969b92;
+}
+.adm-shell .adm-topbar {
+  background: rgba(247,247,243,.92);
+  min-height: 64px;
+}
+.adm-shell .adm-page-head,
+.adm-shell :is(.adm-card, .admin-chart-panel, .admin-list) {
+  border-radius: var(--adm-radius);
+  box-shadow: 0 10px 30px rgba(23,25,22,.045);
+}
+.adm-shell .adm-page-head {
+  border-inline-start: 3px solid #171916;
+  background: #fff;
+}
+.adm-shell .adm-page-head h1 {
+  color: #171916;
+}
+.adm-shell .adm-btn.primary,
+.adm-shell .button-dark {
+  background: #171916;
+  border-color: #171916;
+  color: #fff;
+  box-shadow: none;
+}
+.adm-shell .adm-btn.primary:hover,
+.adm-shell .button-dark:hover {
+  background: #343731;
+  border-color: #343731;
+}
+.adm-shell .adm-btn.ghost,
+.adm-shell .button-outline {
+  background: #fff;
+  border-color: var(--adm-line);
+  color: #171916;
+}
+.adm-shell .adm-stat {
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(23,25,22,.035);
+}
+.adm-shell .adm-stat::after {
+  height: 2px;
+  background: #777a75;
+  opacity: .6;
+}
+.adm-shell .adm-table th {
+  background: #f1f2ed;
+  color: #696d67;
+}
+.adm-shell :is(.admin-login, .admin-product-form, .admin-products-toolbar) :is(input, select, textarea) {
+  border-radius: 7px;
+  border-color: #d6dad2;
+  background: #fff;
+}
+.adm-shell .admin-row {
+  border-bottom-color: #edf0ea;
+}
+.adm-shell .admin-product-actions button,
+.adm-shell .admin-pagination :is(button, a) {
+  min-height: 44px;
+  border-radius: 7px;
+}
+.adm-shell .adm-avatar {
+  background: #343731;
+  color: #fff;
+}
+.adm-shell .adm-popover,
+.adm-shell .adm-edit-dialog {
+  box-shadow: 0 20px 60px rgba(23,25,22,.16);
+}
+@media (max-width: 760px) {
+  .adm-shell .adm-page-head {
+    border-inline-start-width: 2px;
+  }
+  .adm-shell .adm-topbar-right {
+    gap: 4px;
+  }
+  .adm-shell .adm-topbar {
+    min-height: 58px;
+  }
+  .adm-shell .admin-page {
+    width: 100%;
+  }
+}
