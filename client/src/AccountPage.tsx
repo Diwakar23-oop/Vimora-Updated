@@ -20,11 +20,41 @@ export function AccountAccess() {
   const { options, mode, flash, errors, token = '', next = '/account' } = usePage<AccountProps>().props;
   const form = useForm({ name: '', email: '', password: '', token, remember: false, next })
   const [passwordVisible, setPasswordVisible] = React.useState(false);
+  const [loginError, setLoginError] = React.useState('');
+  const [loginBusy, setLoginBusy] = React.useState(false);
   const title = titles[mode];
   const validLink = (mode !== 'reset' && mode !== 'verify') || Boolean(token);
 
-  function submit(event: React.FormEvent) {
+  async function submit(event: React.FormEvent) {
     event.preventDefault();
+    setLoginError('');
+    if (mode === 'login') {
+      setLoginBusy(true);
+      try {
+        const response = await fetch('/account/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            email: form.data.email,
+            password: form.data.password,
+            remember: form.data.remember,
+            next,
+          }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          setLoginError(data.message || 'Invalid email or password.');
+          return;
+        }
+        router.visit(next && next.startsWith('/') ? next : '/account');
+      } catch {
+        setLoginError('Could not sign in. Please try again.');
+      } finally {
+        setLoginBusy(false);
+      }
+      return;
+    }
     form.transform(data => ({ ...data, token, next }));
     form.post('/account/' + mode, { onFinish: () => form.reset('password') });
   }
@@ -34,7 +64,8 @@ export function AccountAccess() {
     <h1>{title}</h1>
     <div className="customer-access-card">
       {flash && <p className="admin-message" role="status" aria-live="polite">{flash}</p>}
-      {Object.values(errors).length > 0 && <div className="admin-message" role="alert" aria-live="assertive">{Object.values(errors).map(message => <p key={message}>{message}</p>)}</div>}
+      {loginError && <p className="admin-message" role="alert" aria-live="assertive">{loginError}</p>}
+      {mode !== 'login' && Object.values(errors).length > 0 && <div className="admin-message" role="alert" aria-live="assertive">{Object.values(errors).map(message => <p key={message}>{message}</p>)}</div>}
       {mode === 'register' && !options.registrationEnabled ? <p>Registration is closed.</p>
         : !validLink ? <p>Open the link from your email to continue.</p>
           : <form className="customer-access-form" onSubmit={submit}>
@@ -42,7 +73,10 @@ export function AccountAccess() {
             {['login', 'register', 'forgot'].includes(mode) && <label>Email<input type="email" autoComplete="email" required value={form.data.email} onChange={event => form.setData('email', event.target.value)} /></label>}
             {mode !== 'forgot' && mode !== 'verify' && <label>{mode === 'login' ? 'Password' : 'New password'}<span className="customer-password-field"><input type={passwordVisible ? 'text' : 'password'} minLength={mode === 'login' ? undefined : 12} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required value={form.data.password} onChange={event => form.setData('password', event.target.value)} /><button type="button" className="customer-password-toggle" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-pressed={passwordVisible} onClick={() => setPasswordVisible(value => !value)}>{passwordVisible ? <EyeOff size={19} /> : <Eye size={19} />}</button></span></label>}
             {mode === 'login' && <label className="customer-remember"><input type="checkbox" checked={form.data.remember} onChange={event => form.setData('remember', event.target.checked)} /> Remember me</label>}
-            <button className="button button-dark" disabled={form.processing}>{form.processing ? 'Please wait…' : mode === 'forgot' ? 'Send reset link' : title} <ArrowRight size={16} /></button>
+            <button className="button button-dark" disabled={mode === 'login' ? loginBusy : form.processing}>
+              {mode === 'login' ? (loginBusy ? 'Signing in…' : title) : (form.processing ? 'Please wait…' : mode === 'forgot' ? 'Send reset link' : title)}
+              <ArrowRight size={16} />
+            </button>
             {mode === 'forgot' && <button className="button button-outline" type="button" disabled={!form.data.email || form.processing} onClick={() => form.post('/account/resend-verification')}>Resend verification email</button>}
           </form>}
       <nav className="customer-access-links" aria-label="Account access">
