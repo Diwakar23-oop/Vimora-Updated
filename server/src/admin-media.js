@@ -29,30 +29,11 @@ function logMediaStage(logger, req, stage, error, code) {
 export function isManagedBlobUrl(value) {
   try {
     const url = new URL(value);
-    const configuredStore = process.env.BLOB_STORE_ID?.trim();
-    let storeId;
-    if (configuredStore) {
-      try {
-        const configuredUrl = new URL(configuredStore);
-        storeId = configuredUrl.hostname.split('.')[0];
-      } catch {
-        storeId = configuredStore.includes('.public.blob.vercel-storage.com')
-          ? configuredStore.split('.')[0]
-          : configuredStore.replace(/^store_/, '');
-      }
-    }
-    const configuredCandidates = new Set();
-    if (storeId) {
-      configuredCandidates.add(storeId);
-      configuredCandidates.add(`store_${storeId}`);
-    }
-    if (configuredStore && /^store_[a-z0-9-]+$/i.test(configuredStore)) {
-      configuredCandidates.add(configuredStore);
-    }
-    const hostnameStoreId = url.hostname.replace(/\.public\.blob\.vercel-storage\.com$/i, '');
+    const validVercelBlobHost =
+      /^[a-z0-9-]+\.public\.blob\.vercel-storage\.com$/i.test(url.hostname);
+
     return url.protocol === 'https:' && !url.username && !url.password && !url.port && !url.search && !url.hash &&
-      /^[a-z0-9-]+\.public\.blob\.vercel-storage\.com$/i.test(url.hostname) &&
-      (!storeId || configuredCandidates.has(hostnameStoreId) || hostnameStoreId === storeId) &&
+      validVercelBlobHost &&
       /^\/admin-images\/[a-z0-9-]+\.(?:png|jpe?g|webp)$/i.test(url.pathname);
   } catch {
     return false;

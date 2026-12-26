@@ -61,6 +61,26 @@ test('media upload stores bytes as a public Blob and returns its URL', async () 
   assert.equal(isManagedBlobUrl('https://other.example/admin-images/image.png'), false);
 });
 
+test('media URL validation accepts public Blob hosts independently of BLOB_STORE_ID', () => {
+  const previousStoreId = process.env.BLOB_STORE_ID;
+  process.env.BLOB_STORE_ID = 'store-configured-store';
+  try {
+    assert.equal(isManagedBlobUrl(
+      'https://separate-host-id.public.blob.vercel-storage.com/admin-images/01234567-89ab-cdef-0123-456789abcdef-image.png',
+    ), true);
+  } finally {
+    if (previousStoreId === undefined) delete process.env.BLOB_STORE_ID;
+    else process.env.BLOB_STORE_ID = previousStoreId;
+  }
+});
+
+test('media URL validation rejects external domains, queries and unexpected paths', () => {
+  assert.equal(isManagedBlobUrl('https://example.com/admin-images/image.png'), false);
+  assert.equal(isManagedBlobUrl('https://store.public.blob.vercel-storage.com/admin-images/image.png?download=1'), false);
+  assert.equal(isManagedBlobUrl('https://store.public.blob.vercel-storage.com/not-admin-images/image.png'), false);
+  assert.equal(isManagedBlobUrl('https://store.public.blob.vercel-storage.com/admin-images/image.gif'), false);
+});
+
 test('media upload reports Blob service failures without exposing the error', async () => {
   const logged = [];
   const handlers = createMediaHandlers({
